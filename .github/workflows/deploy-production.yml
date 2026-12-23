@@ -1,0 +1,98 @@
+name: Deploy Production (Manual Approval)
+
+on:
+  workflow_dispatch:
+    inputs:
+      target_ref:
+        description: "Git ref to deploy (branch/tag/sha). Default: main"
+        required: false
+        default: "main"
+      run_backup:
+        description: "Run full backup before deploy"
+        required: true
+        default: "yes"
+        type: choice
+        options:
+          - "yes"
+          - "no"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: production-deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Deploy to production
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    environment: production   # Requires GitHub Environment approval/reviewers
+    env:
+      TARGET_REF: ${{ inputs.target_ref }}
+      RUN_BACKUP: ${{ inputs.run_backup }}
+      DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+      DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
+      DEPLOY_PORT: ${{ secrets.DEPLOY_PORT }}
+      DEPLOY_PATH: ${{ secrets.DEPLOY_PATH }}
+      DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+    steps:
+      - name: Validate required secrets
+        run: |
+          set -euo pipefail
+          missing=0
+          for v in DEPLOY_HOST DEPLOY_USER DEPLOY_SSH_KEY; do
+            if [ -z "${!v:-}" ]; then
+              echo "::error::Missing required secret: $v"
+              missing=1
+            fi
+          done
+          if [ "$missing" -ne 0 ]; then
+            exit 1
+          fi
+
+      - name: Checkout selected ref (for deploy script only)
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.target_ref }}
+
+      - name: Deploy over SSH (manual, approved)
+        uses: appleboy/ssh-action@v1.2.2
+        with:
+          host: ${{ secrets.DEPLOY_HOST }}
+          username: ${{ secrets.DEPLOY_USER }}
+          key: ${{ secrets.DEPLOY_SSH_KEY }}
+          port: ${{ secrets.DEPLOY_PORT || '22' }}
+          command_timeout: 30m
+          script: |
+            set -euo pipefail
+
+            APP_DIR="${DEPLOY_PATH:-$HOME/plankaro}"
+            BRANCH="${TARGET_REF:-main}"
+
+            # Safety: backup before deploy (approved by workflow input)
+            if [ "${RUN_BACKUP:-yes}" = "yes" ] && [ -x /usr/local/bin/planka-backup.sh ]; then
+              echo "==> Running pre-deploy full backup"
+              sudo /usr/local/bin/planka-backup.sh
+            fi
+
+            # Deploy code (no secrets printed)
+            if [ ! -d "$APP_DIR/.git" ]; then
+              echo "ERROR: $APP_DIR is not a git repo. Aborting."
+              exit 1
+            fi
+
+            cd "$APP_DIR"
+            git fetch origin --prune
+            git checkout "$BRANCH" || git checkout -B "$BRANCH" "origin/$BRANCH"
+            git pull --ff-only origin "$BRANCH" || git reset --hard "origin/$BRANCH"
+
+            # TODO: call a tested idempotent install/update script here.
+            # Example (when ready): sudo bash deploy/scripts/install-server.sh
+            echo "==> Code synced to $BRANCH at $(git rev-parse --short HEAD)"
+            echo "==> Deploy script step is intentionally not enabled yet."
+
+            # Post-deploy health checks (read-only)
+            curl -fsS http://127.0.0.1:1337/ >/dev/null
+            echo "Planka health: OK"

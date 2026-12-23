@@ -1,0 +1,50 @@
+name: CI Checks (Manual / PR Ready)
+
+on:
+  workflow_dispatch:
+  # pull_request:   # intentionally disabled until you want automatic PR checks
+  #   branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Shell syntax
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          files=(deploy/scripts/*.sh)
+          if [ ${#files[@]} -eq 0 ]; then
+            echo "No shell scripts found."
+            exit 0
+          fi
+          for f in "${files[@]}"; do
+            echo "bash -n $f"
+            bash -n "$f"
+          done
+
+      - name: JSON/YAML sanity
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json, glob, sys
+          try:
+              import yaml
+          except Exception:
+              yaml = None
+          for p in glob.glob('deploy/config/*.json'):
+              json.load(open(p))
+              print('json ok:', p)
+          if yaml:
+              for p in glob.glob('.github/workflows/*.yml'):
+                  yaml.safe_load(open(p))
+                  print('yaml ok:', p)
+          else:
+              print('PyYAML not installed; skipped YAML parse')
+          PY
