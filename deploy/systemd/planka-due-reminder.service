@@ -1,0 +1,9 @@
+[Unit]
+Description=Planka due-date reminder (overdue/today/tomorrow)
+After=network-online.target postgresql.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=root
+ExecStart=/usr/bin/node /opt/planka-due-reminders/planka-due-reminder.js

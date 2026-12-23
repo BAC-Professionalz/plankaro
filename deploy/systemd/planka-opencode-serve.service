@@ -1,0 +1,32 @@
+[Unit]
+Description=OpenCode plain model server for Planka Insights (tool-less, localhost only)
+Documentation=file:///opt/planka-insights/docs/PROVIDERS.md
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=planka-insights
+Group=planka-insights
+WorkingDirectory=/opt/planka-insights/opencode/serve
+Environment=HOME=/var/lib/planka-insights
+Environment=OPENCODE_CONFIG=/opt/planka-insights/opencode/serve/opencode.json
+EnvironmentFile=/etc/planka-insights/opencode-serve.env
+ExecStart=/usr/local/bin/opencode serve --hostname 127.0.0.1 --port 4096
+Restart=on-failure
+RestartSec=5
+
+# Hardening: localhost only, no new privileges, read-only system.
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+ReadWritePaths=/var/lib/planka-insights
+
+[Install]
+WantedBy=multi-user.target

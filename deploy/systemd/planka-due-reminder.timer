@@ -1,0 +1,10 @@
+[Unit]
+Description=Run Planka due-date reminder daily at 18:20 IST
+
+[Timer]
+OnCalendar=*-*-* 18:20:00 Asia/Kolkata
+Persistent=true
+Unit=planka-due-reminder.service
+
+[Install]
+WantedBy=timers.target

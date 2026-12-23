@@ -33,28 +33,19 @@ const CFG = {
   to: smtp.to || smtp.user,
 };
 const DRY = process.env.DRY_RUN === '1';
-const DIGEST_DUE_TIME = process.env.DIGEST_DUE_TIME || '18:15'; // IST HH:MM
+const SEND_WINDOW_START = process.env.SEND_WINDOW_START || '17:30'; // IST HH:MM
+const SEND_WINDOW_END = process.env.SEND_WINDOW_END || '19:30';     // IST HH:MM
 
-function tzOffsetMs(date, tz) {
-  const dtf = new Intl.DateTimeFormat('en-US', {
-    timeZone: tz, hour12: false,
-    year: 'numeric', month: '2-digit', day: '2-digit',
-    hour: '2-digit', minute: '2-digit', second: '2-digit',
-  });
-  const p = Object.fromEntries(dtf.formatToParts(date).map((x) => [x.type, x.value]));
-  const asUTC = Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour % 24, +p.minute, +p.second);
-  // Timezone offsets are whole minutes; round to avoid sub-second drift
-  return Math.round((asUTC - date.getTime()) / 60000) * 60000;
-}
-
-// Most recent scheduled digest instant (today's due time, or yesterday's if not reached yet)
-function digestDueAt(nowMs, tz, hhmm) {
-  const [hh, mm] = hhmm.split(':').map(Number);
-  const off = tzOffsetMs(new Date(nowMs), tz);
-  const local = new Date(nowMs + off);
-  let due = Date.UTC(local.getUTCFullYear(), local.getUTCMonth(), local.getUTCDate(), hh, mm) - off;
-  if (due > nowMs) due -= 24 * 60 * 60 * 1000;
-  return due;
+function inSendWindow(tz) {
+  try {
+    const parts = new Intl.DateTimeFormat('en-GB', { timeZone: tz, hour: '2-digit', minute: '2-digit', hour12: false }).formatToParts(new Date());
+    const hh = Number(parts.find(p=>p.type==='hour')?.value || '0');
+    const mm = Number(parts.find(p=>p.type==='minute')?.value || '0');
+    const nowMin = hh*60+mm;
+    const [sh,sm]=SEND_WINDOW_START.split(':').map(Number);
+    const [eh,em]=SEND_WINDOW_END.split(':').map(Number);
+    return nowMin >= (sh*60+sm) && nowMin <= (eh*60+em);
+  } catch { return true; }
 }
 
 async function sendMail(subject, html, text) {
@@ -96,6 +87,10 @@ function actionText(a) {
 (async () => {
   if (!CFG.db) throw new Error('DATABASE_URL not found');
   if (!smtp.host || !smtp.user || !smtp.pass) throw new Error('SMTP config missing');
+  if (!DRY && !inSendWindow(CFG.tz)) {
+    console.log(`skip: outside send window ${SEND_WINDOW_START}-${SEND_WINDOW_END} ${CFG.tz}`);
+    return;
+  }
   const state = readJson(CFG.stateFile);
   const now = Date.now();
   if (!state.digestLastSentAt) {
@@ -104,14 +99,6 @@ function actionText(a) {
     state.mode = 'daily-digest';
     saveState(CFG.stateFile, state);
     console.log('baseline initialized from lastTs:', new Date(state.digestLastSentAt).toISOString());
-  }
-  if (!DRY) {
-    const due = digestDueAt(now, CFG.tz, DIGEST_DUE_TIME);
-    const last = Number(state.digestLastSentAt || 0);
-    if (last >= due) {
-      console.log(`skip: already sent for the ${DIGEST_DUE_TIME} ${CFG.tz} cycle`);
-      return;
-    }
   }
   const since = new Date(Number(state.digestLastSentAt) - 2000);
   const c = new Client({ connectionString: CFG.db });
