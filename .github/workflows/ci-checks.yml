@@ -2,9 +2,9 @@ name: CI Checks (Manual / PR Ready)
 
 on:
   workflow_dispatch:
-  # Enable pull_request after you want automatic checks:
+  # Enable after a manual run passes:
   # pull_request:
-  #   branches: [main, dev]
+  #   branches: [main]
 
 permissions:
   contents: read
@@ -14,7 +14,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Shell syntax
         shell: bash
@@ -23,8 +23,8 @@ jobs:
           shopt -s nullglob
           files=(deploy/scripts/*.sh)
           if [ ${#files[@]} -eq 0 ]; then
-            echo "No shell scripts found."
-            exit 0
+            echo "::error::No shell scripts found in deploy/scripts/*.sh"
+            exit 1
           fi
           for f in "${files[@]}"; do
             echo "bash -n $f"
@@ -36,13 +36,15 @@ jobs:
         run: |
           set -euo pipefail
           python3 - <<'PY'
-          import json, glob
+          import json, glob, sys
           files = glob.glob('deploy/config/*.json') + glob.glob('planka-insights/config/*.json') + glob.glob('planka-insights/docs/*.json')
-          for p in files:
-              json.load(open(p))
-              print('json ok:', p)
           if not files:
-              print('No JSON config files found.')
+              print('::error::No JSON config files found in expected paths')
+              sys.exit(1)
+          for p in files:
+              with open(p) as f:
+                  json.load(f)
+              print('json ok:', p)
           PY
 
       - name: Workflow YAML sanity
@@ -50,13 +52,13 @@ jobs:
         run: |
           set -euo pipefail
           python3 - <<'PY'
-          import glob
-          try:
-              import yaml
-          except Exception:
-              print('PyYAML not installed; skipped')
-              raise SystemExit(0)
-          for p in glob.glob('.github/workflows/*.yml'):
-              yaml.safe_load(open(p))
+          import glob, yaml  # fails if PyYAML is missing
+          files = glob.glob('.github/workflows/*.yml') + glob.glob('.github/workflows/*.yaml')
+          if not files:
+              print('::error::No workflow YAML files found')
+              raise SystemExit(1)
+          for p in files:
+              with open(p) as f:
+                  yaml.safe_load(f)
               print('yaml ok:', p)
           PY
