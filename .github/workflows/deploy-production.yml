@@ -4,17 +4,19 @@ on:
   workflow_dispatch:
     inputs:
       target_ref:
-        description: "Git ref to deploy (branch/tag/sha)"
+        description: "Ref to deploy (must be main for production safety)"
         required: true
         default: "main"
+        type: choice
+        options: ["main"]
       run_backup:
-        description: "Run full backup before deploy"
+        description: "Run full backup before deploy (recommended yes)"
         required: true
         default: "yes"
         type: choice
         options: ["yes", "no"]
       run_deploy_script:
-        description: "Run install-server.sh after sync (keep NO until script is tested)"
+        description: "Run install-server.sh after sync (NO = sync code only, still changes server files; YES only after testing)"
         required: true
         default: "no"
         type: choice
@@ -42,6 +44,7 @@ jobs:
       DEPLOY_PORT: ${{ secrets.DEPLOY_PORT }}
       DEPLOY_PATH: ${{ secrets.DEPLOY_PATH }}
       DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+      DEPLOY_FINGERPRINT: ${{ secrets.DEPLOY_FINGERPRINT }}
       # Optional script envs (set only when needed)
       BASE_URL: ${{ secrets.BASE_URL }}
       TZ_NAME: ${{ secrets.TZ_NAME }}
@@ -54,7 +57,7 @@ jobs:
         run: |
           set -euo pipefail
           missing=0
-          for v in DEPLOY_HOST DEPLOY_USER DEPLOY_SSH_KEY; do
+          for v in DEPLOY_HOST DEPLOY_USER DEPLOY_SSH_KEY DEPLOY_FINGERPRINT; do
             if [ -z "${!v:-}" ]; then
               echo "::error::Missing required secret: $v"
               missing=1
@@ -68,19 +71,25 @@ jobs:
           ref: ${{ inputs.target_ref }}
 
       - name: Deploy over SSH (manual, approved)
-        uses: appleboy/ssh-action@v1.2.2
+        uses: appleboy/ssh-action@2ead5e36573f08b82fbfce1504f1a4b05a647c6f # v1.2.2
         with:
           host: ${{ secrets.DEPLOY_HOST }}
           username: ${{ secrets.DEPLOY_USER }}
           key: ${{ secrets.DEPLOY_SSH_KEY }}
+          fingerprint: ${{ secrets.DEPLOY_FINGERPRINT }}
           port: ${{ secrets.DEPLOY_PORT || '22' }}
           command_timeout: 30m
-          envs: TARGET_REF,RUN_BACKUP,RUN_DEPLOY_SCRIPT,BASE_URL,TZ_NAME,ENABLE_TIMERS,ENABLE_SENSITIVE_TIMERS,ENABLE_COMMENT_NOTIFY
+          envs: TARGET_REF,RUN_BACKUP,RUN_DEPLOY_SCRIPT,DEPLOY_PATH,BASE_URL,TZ_NAME,ENABLE_TIMERS,ENABLE_SENSITIVE_TIMERS,ENABLE_COMMENT_NOTIFY
           script: |
             set -euo pipefail
 
             APP_DIR="${DEPLOY_PATH:-$HOME/plankaro}"
             BRANCH="${TARGET_REF:-main}"
+
+            if [ "$BRANCH" != "main" ]; then
+              echo "ERROR: Only main is allowed for production deploy."
+              exit 1
+            fi
 
             echo "==> Target: $(hostname)"
             echo "==> Repo dir: $APP_DIR"
@@ -91,16 +100,26 @@ jobs:
               exit 1
             fi
 
-            if [ "${RUN_BACKUP:-yes}" = "yes" ] && [ -x /usr/local/bin/planka-backup.sh ]; then
+            if [ "${RUN_BACKUP:-yes}" = "yes" ]; then
+              if [ ! -x /usr/local/bin/planka-backup.sh ]; then
+                echo "ERROR: Backup requested but /usr/local/bin/planka-backup.sh is missing. Aborting."
+                exit 1
+              fi
               echo "==> Running pre-deploy full backup"
               sudo /usr/local/bin/planka-backup.sh
             else
-              echo "==> Backup skipped or backup script not found"
+              echo "==> Backup skipped by operator input (not recommended)."
             fi
 
             cd "$APP_DIR"
+            if [ -n "$(git status --porcelain)" ]; then
+              echo "ERROR: Server repo has local tracked/untracked changes. Aborting to avoid overwriting."
+              git status --short
+              exit 1
+            fi
+
             git fetch origin --prune
-            git checkout "$BRANCH" || git checkout -B "$BRANCH" "origin/$BRANCH"
+            git checkout "$BRANCH"
             if ! git pull --ff-only origin "$BRANCH"; then
               echo "ERROR: Non fast-forward update on $BRANCH. Aborting to avoid overwriting server state."
               echo "Resolve branch history manually, then re-run with approval."
@@ -116,12 +135,19 @@ jobs:
               echo "==> Running install/update script"
               sudo -E bash deploy/scripts/install-server.sh
             else
-              echo "==> Deploy script skipped (run_deploy_script=no). Code synced only."
+              echo "==> Deploy script skipped (run_deploy_script=no). Code was synced on server, but install script was not run."
             fi
 
             echo "==> Health checks"
-            curl -fsS http://127.0.0.1:1337/ >/dev/null && echo "Planka UI: OK"
-            if systemctl is-active --quiet planka.service; then echo "planka.service: active"; fi
-            if systemctl is-active --quiet planka-insights.service; then
-              curl -fsS http://127.0.0.1:8090/insights/health >/dev/null && echo "Insights health: OK"
+            if ! systemctl is-active --quiet planka.service; then
+              echo "ERROR: planka.service is not active"
+              systemctl status planka.service --no-pager || true
+              exit 1
             fi
+            curl -fsS http://127.0.0.1:1337/ >/dev/null
+            echo "Planka UI: OK"
+            if systemctl is-active --quiet planka-insights.service; then
+              curl -fsS http://127.0.0.1:8090/insights/health >/dev/null
+              echo "Insights health: OK"
+            fi
+            echo "==> Deploy finished"
