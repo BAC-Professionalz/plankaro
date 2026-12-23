@@ -23,7 +23,8 @@ else:
     d=ask(f'tell me about {name}',at,hot)
     rows=(d.get('answer') or {}).get('rows',[])
     comments=[r for r in rows if r.get('section')=='COMMENT']
-    sql=psql(f"SELECT count(*) FROM analytics.v_comments_effective WHERE card_id=(SELECT id FROM card WHERE name='{name.replace("'","''")}' LIMIT 1);")
+    safe_name = name.replace("'", "''")
+    sql=psql(f"SELECT count(*) FROM analytics.v_comments_effective WHERE card_id=(SELECT id FROM card WHERE name='{safe_name}' LIMIT 1);")
     ok = d.get('intent',{}).get('id')=='T1' and len(comments)==int(sql[0][0]) and len(comments)==0
     results.append(('no-comments card', ok, f'name={name!r} comments={len(comments)} sql={sql[0][0]}'))
 
