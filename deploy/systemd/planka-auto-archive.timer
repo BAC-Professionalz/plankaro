@@ -1,0 +1,10 @@
+[Unit]
+Description=Run Planka Auto Archive Daily
+
+[Timer]
+OnCalendar=*-*-* 03:00:00 Asia/Kolkata
+Persistent=true
+Unit=planka-auto-archive.service
+
+[Install]
+WantedBy=timers.target

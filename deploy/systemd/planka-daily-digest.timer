@@ -1,0 +1,10 @@
+[Unit]
+Description=Run Planka Daily Digest at 18:15 IST
+
+[Timer]
+OnCalendar=*-*-* 18:15:00 Asia/Kolkata
+Persistent=true
+Unit=planka-daily-digest.service
+
+[Install]
+WantedBy=timers.target

@@ -1,0 +1,14 @@
+[Unit]
+Description=Planka Comment Notify Watcher
+After=network-online.target postgresql.service planka.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStart=/usr/local/bin/planka-comment-watcher.sh
+Restart=always
+RestartSec=10
+User=root
+
+[Install]
+WantedBy=multi-user.target

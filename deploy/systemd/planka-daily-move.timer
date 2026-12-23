@@ -1,0 +1,10 @@
+[Unit]
+Description=Run Planka Daily Move at 20:00 IST
+
+[Timer]
+OnCalendar=*-*-* 20:00:00 Asia/Kolkata
+Persistent=true
+Unit=planka-daily-move.service
+
+[Install]
+WantedBy=timers.target

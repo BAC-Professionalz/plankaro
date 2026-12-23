@@ -1,0 +1,10 @@
+[Unit]
+Description=Planka Daily Digest Email
+After=network-online.target postgresql.service planka.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+Environment=NODE_PATH=/var/www/planka/node_modules
+ExecStart=/usr/bin/node /usr/local/bin/planka-daily-digest.js
+User=root

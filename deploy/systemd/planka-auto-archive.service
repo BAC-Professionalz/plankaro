@@ -1,0 +1,11 @@
+[Unit]
+Description=Planka Auto Archive Done Cards
+After=network-online.target postgresql.service planka.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+Environment=NODE_PATH=/var/www/planka/node_modules
+Environment=ARCHIVE_DAYS=7
+ExecStart=/usr/bin/node /usr/local/bin/planka-auto-archive.js
+User=root

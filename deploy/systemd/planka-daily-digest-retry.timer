@@ -1,0 +1,10 @@
+[Unit]
+Description=Planka Daily Digest catch-up retry (runs only when a digest is due)
+
+[Timer]
+OnCalendar=*:2/15
+Persistent=false
+Unit=planka-daily-digest.service
+
+[Install]
+WantedBy=timers.target

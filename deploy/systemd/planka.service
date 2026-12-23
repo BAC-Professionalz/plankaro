@@ -1,0 +1,16 @@
+[Unit]
+Description=PLANKA
+After=network-online.target postgresql.service
+Wants=network-online.target
+
+[Service]
+User=planka
+WorkingDirectory=/var/www/planka
+Environment=NODE_ENV=production
+ExecStartPre=/usr/bin/node db/init.js
+ExecStart=/usr/bin/node app.js --prod
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
