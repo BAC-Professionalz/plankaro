@@ -1,0 +1,8 @@
+{
+  "to": "you@example.com",
+  "from": "",
+  "tz": "Asia/Kolkata",
+  "staleDays": 7,
+  "lists": ["To Do", "Doing", "On Hold tasks"],
+  "stateFile": "/var/lib/planka-stale-reminders/state.json"
+}

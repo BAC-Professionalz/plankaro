@@ -1,0 +1,6 @@
+{
+  "boardName": "My Board",
+  "outputFile": "/var/www/planka/public/insights/planka-due-dates.ics",
+  "calendarName": "Planka Due Dates",
+  "tz": "Asia/Kolkata"
+}

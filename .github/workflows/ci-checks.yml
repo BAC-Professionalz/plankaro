@@ -2,8 +2,9 @@ name: CI Checks (Manual / PR Ready)
 
 on:
   workflow_dispatch:
-  # pull_request:   # intentionally disabled until you want automatic PR checks
-  #   branches: [main]
+  # Enable pull_request after you want automatic checks:
+  # pull_request:
+  #   branches: [main, dev]
 
 permissions:
   contents: read
@@ -16,6 +17,7 @@ jobs:
       - uses: actions/checkout@v4
 
       - name: Shell syntax
+        shell: bash
         run: |
           set -euo pipefail
           shopt -s nullglob
@@ -29,22 +31,32 @@ jobs:
             bash -n "$f"
           done
 
-      - name: JSON/YAML sanity
+      - name: JSON sanity
+        shell: bash
         run: |
           set -euo pipefail
           python3 - <<'PY'
-          import json, glob, sys
+          import json, glob
+          files = glob.glob('deploy/config/*.json') + glob.glob('planka-insights/config/*.json') + glob.glob('planka-insights/docs/*.json')
+          for p in files:
+              json.load(open(p))
+              print('json ok:', p)
+          if not files:
+              print('No JSON config files found.')
+          PY
+
+      - name: Workflow YAML sanity
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import glob
           try:
               import yaml
           except Exception:
-              yaml = None
-          for p in glob.glob('deploy/config/*.json'):
-              json.load(open(p))
-              print('json ok:', p)
-          if yaml:
-              for p in glob.glob('.github/workflows/*.yml'):
-                  yaml.safe_load(open(p))
-                  print('yaml ok:', p)
-          else:
-              print('PyYAML not installed; skipped YAML parse')
+              print('PyYAML not installed; skipped')
+              raise SystemExit(0)
+          for p in glob.glob('.github/workflows/*.yml'):
+              yaml.safe_load(open(p))
+              print('yaml ok:', p)
           PY

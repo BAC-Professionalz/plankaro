@@ -1,17 +1,29 @@
-# Workflow Plan (Draft)
+# Workflow Drafts (Safe)
 
-This folder contains **draft** workflows. They are intentionally safe:
-- No automatic production deploy on push/merge.
-- No PR is created automatically.
-- Production deploy workflow is manual (`workflow_dispatch`) and uses GitHub Environment `production` for approval.
+These workflows are drafts and **do not auto-deploy production**.
 
 ## Files
-- `deploy-production.yml` - manual production deploy workflow (approval-gated by Environment).
-- `ci-checks.yml` - manual checks draft (can be enabled for PRs later).
+- `deploy-production.yml` — manual production deploy workflow.
+  - Trigger: `workflow_dispatch` only
+  - Requires GitHub Environment `production` (approval gate)
+  - Optional pre-deploy backup
+  - `run_deploy_script` defaults to `no` until tested
+- `ci-checks.yml` — manual checks workflow (PR trigger commented out).
 
-## Before enabling real deployment
-1. Add GitHub secrets: `DEPLOY_HOST`, `DEPLOY_USER`, `DEPLOY_SSH_KEY`, optional `DEPLOY_PORT`, `DEPLOY_PATH`.
-2. Create GitHub Environment `production` with required reviewers.
-3. Add/test an idempotent deploy script in repo (install/update + health checks + rollback).
-4. Test on a safe target first.
-5. Keep `main` as production-running code; deploy only after approval.
+## Safety practices used
+- Manual trigger only
+- Production environment approval gate
+- Concurrency lock
+- Secret validation (no secret output)
+- Optional pre-deploy backup
+- Health checks
+- Deploy script disabled by default until tested
+
+## Before real use
+1. Configure GitHub Environment `production` with required reviewer(s).
+2. Add secrets: `DEPLOY_HOST`, `DEPLOY_USER`, `DEPLOY_SSH_KEY` (+ optional `DEPLOY_PORT`, `DEPLOY_PATH`).
+3. Test deploy script on a non-production target.
+4. Enable PR checks only when ready.
+5. Never enable auto prod deploy on merge.
+
+See `docs/DEPLOYMENT-RUNBOOK.md`.

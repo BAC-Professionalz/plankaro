@@ -1,0 +1,6 @@
+{
+  "to": "you@example.com",
+  "from": "",
+  "tz": "Asia/Kolkata",
+  "stateFile": "/var/lib/planka-due-reminders/state.json"
+}

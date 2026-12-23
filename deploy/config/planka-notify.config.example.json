@@ -1,0 +1,13 @@
+{
+  "smtp": {
+    "host": "smtp.gmail.com",
+    "port": 587,
+    "secure": false,
+    "user": "your-email@gmail.com",
+    "pass": "YOUR_GMAIL_APP_PASSWORD",
+    "from": "Planka Notifications <your-email@gmail.com>",
+    "to": "recipient@example.com"
+  },
+  "tz": "Asia/Kolkata",
+  "mode": "daily-digest"
+}
