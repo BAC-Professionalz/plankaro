@@ -1,8 +1,22 @@
-# Plankaro (Production)
+# Plankaro
 
-This branch tracks the code/features currently running on the **production** Planka server (AWS).
+This repository contains Planka code snapshots by environment.
 
-- `main` = production (AWS)
-- `dev` = development VM
+## Branches
+- `main` - production-running code
+- `dev` - development-running code
 
-Sensitive runtime files are intentionally excluded (`.env`, keys/passwords, DB data, uploads, logs, node_modules).
+## Environments
+
+### Production (AWS)
+- VM: AWS EC2 (Planka production)
+- IP: `3.110.44.129`
+- URL: `https://planka.bacprofessionalz.com`
+
+### Development
+- VM: Proxmox VM
+- IP: `192.168.2.86`
+
+## Notes
+- Sensitive runtime files are intentionally excluded (`.env`, keys/passwords, DB data, uploads, logs, node_modules).
+- Make changes on dev first, test, then move approved changes to production.
