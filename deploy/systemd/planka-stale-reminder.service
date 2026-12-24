@@ -1,0 +1,9 @@
+[Unit]
+Description=Planka stale-card reminder
+After=network-online.target postgresql.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=root
+ExecStart=/usr/bin/node /opt/planka-stale-reminders/planka-stale-reminder.js

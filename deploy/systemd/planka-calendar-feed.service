@@ -1,0 +1,9 @@
+[Unit]
+Description=Generate Planka due-date ICS calendar feed
+After=network-online.target postgresql.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=root
+ExecStart=/usr/bin/node /opt/planka-calendar-feed/planka-calendar-feed.js
