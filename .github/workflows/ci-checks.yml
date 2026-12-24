@@ -1,10 +1,9 @@
-name: CI Checks (Manual / PR Ready)
+name: CI Checks
 
 on:
   workflow_dispatch:
-  # Enable after a manual run passes:
-  # pull_request:
-  #   branches: [main]
+  pull_request:
+    branches: [main]
 
 permissions:
   contents: read
