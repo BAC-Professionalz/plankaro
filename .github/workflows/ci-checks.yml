@@ -15,6 +15,46 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
+      - name: Production-critical files present
+        shell: bash
+        run: |
+          set -euo pipefail
+          critical=(
+            ".github/workflows/ci-checks.yml"
+            ".github/workflows/deploy-production.yml"
+            "deploy/scripts/install-server.sh"
+            "deploy/scripts/planka-backup.sh"
+            "deploy/scripts/planka-daily-digest.js"
+            "deploy/scripts/planka-auto-archive.js"
+            "deploy/scripts/planka-comment-notify.js"
+            "deploy/scripts/planka-comment-watcher.sh"
+            "deploy/scripts/seed-default-board.js"
+            "deploy/systemd/planka.service"
+            "deploy/systemd/planka-auto-archive.service"
+            "deploy/systemd/planka-auto-archive.timer"
+            "deploy/systemd/planka-backup.service"
+            "deploy/systemd/planka-backup.timer"
+            "deploy/systemd/planka-comment-notify.service"
+            "deploy/systemd/planka-daily-digest-retry.timer"
+            "deploy/systemd/planka-daily-digest.service"
+            "deploy/systemd/planka-daily-digest.timer"
+            "deploy/systemd/planka-daily-move.service"
+            "deploy/systemd/planka-daily-move.timer"
+          )
+          missing=0
+          for f in "${critical[@]}"; do
+            if [ ! -f "$f" ]; then
+              echo "::error::Production-critical file missing from PR: $f"
+              missing=1
+            fi
+          done
+          if [ "$missing" -ne 0 ]; then
+            echo "This PR appears to delete or move production-critical deployment/backup files."
+            echo "Restore them, or get explicit approval for a reviewed migration."
+            exit 1
+          fi
+          echo "All production-critical files are present."
+
       - name: Shell syntax
         shell: bash
         run: |
