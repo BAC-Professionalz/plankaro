@@ -1,0 +1,30 @@
+[Unit]
+Description=Planka Insights (read-only analytics chatbot)
+Documentation=file:///opt/planka-insights/README.md
+After=network-online.target postgresql.service planka.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=planka-insights
+Group=planka-insights
+WorkingDirectory=/opt/planka-insights/app
+ExecStart=/usr/bin/node /opt/planka-insights/app/bin/server.js
+Environment=NODE_ENV=production
+Restart=on-failure
+RestartSec=5
+MemoryMax=256M
+NoNewPrivileges=no
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=no
+ReadWritePaths=/var/log/planka-insights /var/lib/planka-insights /opt/planka-insights/opencode
+StateDirectory=planka-insights
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+
+[Install]
+WantedBy=multi-user.target

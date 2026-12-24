@@ -1,0 +1,1379 @@
+{
+  "sources": [
+    {
+      "name": "cards",
+      "view": "analytics.v_bi_cards",
+      "activity": false,
+      "columns": [
+        {
+          "name": "card_id",
+          "type": "int",
+          "meaning": "Unique card id",
+          "example": 123,
+          "ops": [
+            "=",
+            "!=",
+            "in"
+          ],
+          "aggs": []
+        },
+        {
+          "name": "card_name",
+          "type": "text",
+          "meaning": "Card title",
+          "example": "Gemini CI-CD upgrade",
+          "ops": [
+            "=",
+            "!=",
+            "like",
+            "in"
+          ],
+          "aggs": []
+        },
+        {
+          "name": "board_name",
+          "type": "text",
+          "meaning": "Board the card lives on",
+          "example": "Planka",
+          "ops": [
+            "=",
+            "!=",
+            "like",
+            "in"
+          ],
+          "aggs": []
+        },
+        {
+          "name": "list_name",
+          "type": "text",
+          "meaning": "Current list (todo, doing, done, on hold ...)",
+          "example": "Doing",
+          "ops": [
+            "=",
+            "!=",
+            "like",
+            "in"
+          ],
+          "aggs": []
+        },
+        {
+          "name": "list_type",
+          "type": "text",
+          "meaning": "List type: 'active' or 'trash'",
+          "example": "active",
+          "ops": [
+            "=",
+            "!=",
+            "in"
+          ],
+          "aggs": []
+        },
+        {
+          "name": "is_open",
+          "type": "bool",
+          "meaning": "Not closed, not trash, not archive",
+          "example": true,
+          "ops": [
+            "=",
+            "!="
+          ],
+          "aggs": []
+        },
+        {
+          "name": "is_closed",
+          "type": "bool",
+          "meaning": "Card is closed/done",
+          "example": false,
+          "ops": [
+            "=",
+            "!="
+          ],
+          "aggs": []
+        },
+        {
+          "name": "is_archived",
+          "type": "bool",
+          "meaning": "Card sits in an archive list",
+          "example": false,
+          "ops": [
+            "=",
+            "!="
+          ],
+          "aggs": []
+        },
+        {
+          "name": "is_trash",
+          "type": "bool",
+          "meaning": "Card sits in the trash list",
+          "example": false,
+          "ops": [
+            "=",
+            "!="
+          ],
+          "aggs": []
+        },
+        {
+          "name": "is_overdue",
+          "type": "bool",
+          "meaning": "Due date passed and not completed",
+          "example": false,
+          "ops": [
+            "=",
+            "!="
+          ],
+          "aggs": []
+        },
+        {
+          "name": "due_date",
+          "type": "timestamptz",
+          "meaning": "Due date (UTC)",
+          "example": "2026-12-15T12:00:00Z",
+          "ops": [
+            "=",
+            "!=",
+            "<",
+            ">",
+            "<=",
+            ">=",
+            "is_null",
+            "not_null"
+          ],
+          "aggs": []
+        },
+        {
+          "name": "effective_created_at",
+          "type": "timestamptz",
+          "meaning": "Real creation time (Trello creation for imported cards)",
+          "example": "2026-11-20T09:00:00Z",
+          "ops": [
+            "<",
+            ">",
+            "<=",
+            ">="
+          ],
+          "aggs": []
+        },
+        {
+          "name": "created_at",
+          "type": "timestamptz",
+          "meaning": "Planka row/import time (misleading for imported cards)",
+          "example": "2026-11-28T18:00:00Z",
+          "ops": [
+            "<",
+            ">",
+            "<=",
+            ">="
+          ],
+          "aggs": []
+        },
+        {
+          "name": "age_days",
+          "type": "int",
+          "meaning": "Age of card in days",
+          "example": 42,
+          "ops": [
+            "=",
+            "!=",
+            "<",
+            ">",
+            "<=",
+            ">="
+          ],
+          "aggs": [
+            "avg",
+            "min",
+            "max",
+            "sum"
+          ]
+        },
+        {
+          "name": "age_basis",
+          "type": "text",
+          "meaning": "Where the age comes from: trello_created_at | planka_import_date | planka_created_at",
+          "example": "trello_created_at",
+          "ops": [
+            "=",
+            "!=",
+            "in"
+          ],
+          "aggs": []
+        },
+        {
+          "name": "completed_at",
+          "type": "timestamptz",
+          "meaning": "Last time the card moved to Done/Daily-completed-tasks",
+          "example": "2026-12-05T10:00:00Z",
+          "ops": [
+            "<",
+            ">",
+            "<=",
+            ">=",
+            "is_null",
+            "not_null"
+          ],
+          "aggs": []
+        },
+        {
+          "name": "days_in_list",
+          "type": "int",
+          "meaning": "Days spent in the current list",
+          "example": 3,
+          "ops": [
+            "=",
+            "!=",
+            "<",
+            ">",
+            "<=",
+            ">="
+          ],
+          "aggs": [
+            "avg",
+            "min",
+            "max",
+            "sum"
+          ]
+        },
+        {
+          "name": "comment_count",
+          "type": "int",
+          "meaning": "Number of comments on the card",
+          "example": 4,
+          "ops": [
+            "=",
+            "!=",
+            "<",
+            ">",
+            "<=",
+            ">="
+          ],
+          "aggs": [
+            "sum",
+            "avg",
+            "min",
+            "max"
+          ]
+        },
+        {
+          "name": "assigned_members",
+          "type": "text",
+          "meaning": "Comma separated display names of assignees",
+          "example": "Anirudh, Shubham",
+          "ops": [
+            "like",
+            "is_null",
+            "not_null"
+          ],
+          "aggs": []
+        },
+        {
+          "name": "assigned_count",
+          "type": "int",
+          "meaning": "Number of people assigned",
+          "example": 2,
+          "ops": [
+            "=",
+            "!=",
+            "<",
+            ">",
+            "<=",
+            ">="
+          ],
+          "aggs": [
+            "sum",
+            "avg",
+            "min",
+            "max"
+          ]
+        },
+        {
+          "name": "label_names",
+          "type": "text",
+          "meaning": "Comma separated label names",
+          "example": "bug, backend",
+          "ops": [
+            "like",
+            "is_null",
+            "not_null"
+          ],
+          "aggs": []
+        },
+        {
+          "name": "is_imported_trello",
+          "type": "bool",
+          "meaning": "Card was imported from Trello",
+          "example": true,
+          "ops": [
+            "=",
+            "!="
+          ],
+          "aggs": []
+        },
+        {
+          "name": "creator_name",
+          "type": "text",
+          "meaning": "Who created the card",
+          "example": "Saksham",
+          "ops": [
+            "=",
+            "!=",
+            "like",
+            "in"
+          ],
+          "aggs": []
+        }
+      ]
+    },
+    {
+      "name": "assignments",
+      "view": "analytics.v_bi_card_members",
+      "activity": false,
+      "columns": [
+        {
+          "name": "card_id",
+          "type": "int",
+          "meaning": "Unique card id",
+          "example": 123,
+          "ops": [
+            "=",
+            "!=",
+            "in"
+          ],
+          "aggs": []
+        },
+        {
+          "name": "card_name",
+          "type": "text",
+          "meaning": "Card title",
+          "example": "Gemini CI-CD upgrade",
+          "ops": [
+            "=",
+            "!=",
+            "like",
+            "in"
+          ],
+          "aggs": []
+        },
+        {
+          "name": "board_name",
+          "type": "text",
+          "meaning": "Board name",
+          "example": "Planka",
+          "ops": [
+            "=",
+            "!=",
+            "like",
+            "in"
+          ],
+          "aggs": []
+        },
+        {
+          "name": "list_name",
+          "type": "text",
+          "meaning": "Current list",
+          "example": "Doing",
+          "ops": [
+            "=",
+            "!=",
+            "like",
+            "in"
+          ],
+          "aggs": []
+        },
+        {
+          "name": "user_id",
+          "type": "int",
+          "meaning": "Assigned user id",
+          "example": 7,
+          "ops": [
+            "=",
+            "!=",
+            "in"
+          ],
+          "aggs": []
+        },
+        {
+          "name": "username",
+          "type": "text",
+          "meaning": "Assigned username",
+          "example": "anirudhx7",
+          "ops": [
+            "=",
+            "!=",
+            "like",
+            "in"
+          ],
+          "aggs": []
+        },
+        {
+          "name": "display_name",
+          "type": "text",
+          "meaning": "Assigned display name",
+          "example": "Anirudh",
+          "ops": [
+            "=",
+            "!=",
+            "like",
+            "in"
+          ],
+          "aggs": []
+        },
+        {
+          "name": "assigned_at",
+          "type": "timestamptz",
+          "meaning": "When the person was assigned",
+          "example": "2026-12-01T09:00:00Z",
+          "ops": [
+            "<",
+            ">",
+            "<=",
+            ">="
+          ],
+          "aggs": []
+        },
+        {
+          "name": "is_open",
+          "type": "bool",
+          "meaning": "Card is open",
+          "example": true,
+          "ops": [
+            "=",
+            "!="
+          ],
+          "aggs": []
+        },
+        {
+          "name": "is_archived",
+          "type": "bool",
+          "meaning": "Card is archived",
+          "example": false,
+          "ops": [
+            "=",
+            "!="
+          ],
+          "aggs": []
+        },
+        {
+          "name": "is_trash",
+          "type": "bool",
+          "meaning": "Card is in trash",
+          "example": false,
+          "ops": [
+            "=",
+            "!="
+          ],
+          "aggs": []
+        },
+        {
+          "name": "is_overdue",
+          "type": "bool",
+          "meaning": "Card is overdue",
+          "example": false,
+          "ops": [
+            "=",
+            "!="
+          ],
+          "aggs": []
+        },
+        {
+          "name": "due_date",
+          "type": "timestamptz",
+          "meaning": "Due date (UTC)",
+          "example": "2026-12-15T12:00:00Z",
+          "ops": [
+            "=",
+            "!=",
+            "<",
+            ">",
+            "<=",
+            ">=",
+            "is_null",
+            "not_null"
+          ],
+          "aggs": []
+        },
+        {
+          "name": "effective_created_at",
+          "type": "timestamptz",
+          "meaning": "Real creation time",
+          "example": "2026-11-20T09:00:00Z",
+          "ops": [
+            "<",
+            ">",
+            "<=",
+            ">="
+          ],
+          "aggs": []
+        },
+        {
+          "name": "age_days",
+          "type": "int",
+          "meaning": "Card age in days",
+          "example": 42,
+          "ops": [
+            "=",
+            "!=",
+            "<",
+            ">",
+            "<=",
+            ">="
+          ],
+          "aggs": [
+            "avg",
+            "min",
+            "max",
+            "sum"
+          ]
+        },
+        {
+          "name": "label_names",
+          "type": "text",
+          "meaning": "Comma separated label names",
+          "example": "bug, backend",
+          "ops": [
+            "like",
+            "is_null",
+            "not_null"
+          ],
+          "aggs": []
+        },
+        {
+          "name": "completed_at",
+          "type": "timestamptz",
+          "meaning": "Last completion time",
+          "example": "2026-12-05T10:00:00Z",
+          "ops": [
+            "<",
+            ">",
+            "<=",
+            ">=",
+            "is_null",
+            "not_null"
+          ],
+          "aggs": []
+        },
+        {
+          "name": "days_in_list",
+          "type": "int",
+          "meaning": "Days in current list",
+          "example": 3,
+          "ops": [
+            "=",
+            "!=",
+            "<",
+            ">",
+            "<=",
+            ">="
+          ],
+          "aggs": [
+            "avg",
+            "min",
+            "max",
+            "sum"
+          ]
+        },
+        {
+          "name": "comment_count",
+          "type": "int",
+          "meaning": "Comments on the card",
+          "example": 4,
+          "ops": [
+            "=",
+            "!=",
+            "<",
+            ">",
+            "<=",
+            ">="
+          ],
+          "aggs": [
+            "sum",
+            "avg",
+            "min",
+            "max"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "comments",
+      "view": "analytics.v_bi_comments",
+      "activity": true,
+      "columns": [
+        {
+          "name": "comment_id",
+          "type": "int",
+          "meaning": "Unique comment id",
+          "example": 55,
+          "ops": [
+            "=",
+            "!=",
+            "in"
+          ],
+          "aggs": []
+        },
+        {
+          "name": "card_id",
+          "type": "int",
+          "meaning": "Card id",
+          "example": 123,
+          "ops": [
+            "=",
+            "!=",
+            "in"
+          ],
+          "aggs": []
+        },
+        {
+          "name": "card_name",
+          "type": "text",
+          "meaning": "Card title",
+          "example": "Gemini CI-CD upgrade",
+          "ops": [
+            "=",
+            "!=",
+            "like",
+            "in"
+          ],
+          "aggs": []
+        },
+        {
+          "name": "list_name",
+          "type": "text",
+          "meaning": "Current list of the card",
+          "example": "Doing",
+          "ops": [
+            "=",
+            "!=",
+            "like",
+            "in"
+          ],
+          "aggs": []
+        },
+        {
+          "name": "board_name",
+          "type": "text",
+          "meaning": "Board name",
+          "example": "Planka",
+          "ops": [
+            "=",
+            "!=",
+            "like",
+            "in"
+          ],
+          "aggs": []
+        },
+        {
+          "name": "user_id",
+          "type": "int",
+          "meaning": "Comment author id",
+          "example": 7,
+          "ops": [
+            "=",
+            "!=",
+            "in"
+          ],
+          "aggs": []
+        },
+        {
+          "name": "username",
+          "type": "text",
+          "meaning": "Comment author username",
+          "example": "anirudhx7",
+          "ops": [
+            "=",
+            "!=",
+            "like",
+            "in"
+          ],
+          "aggs": []
+        },
+        {
+          "name": "display_name",
+          "type": "text",
+          "meaning": "Comment author display name",
+          "example": "Anirudh",
+          "ops": [
+            "=",
+            "!=",
+            "like",
+            "in"
+          ],
+          "aggs": []
+        },
+        {
+          "name": "occurred_at",
+          "type": "timestamptz",
+          "meaning": "When the comment was posted",
+          "example": "2026-12-03T10:00:00Z",
+          "ops": [
+            "<",
+            ">",
+            "<=",
+            ">="
+          ],
+          "aggs": []
+        },
+        {
+          "name": "is_open",
+          "type": "bool",
+          "meaning": "Card is open",
+          "example": true,
+          "ops": [
+            "=",
+            "!="
+          ],
+          "aggs": []
+        },
+        {
+          "name": "is_trash",
+          "type": "bool",
+          "meaning": "Card is in trash",
+          "example": false,
+          "ops": [
+            "=",
+            "!="
+          ],
+          "aggs": []
+        },
+        {
+          "name": "is_archived",
+          "type": "bool",
+          "meaning": "Card is archived",
+          "example": false,
+          "ops": [
+            "=",
+            "!="
+          ],
+          "aggs": []
+        }
+      ]
+    },
+    {
+      "name": "completions",
+      "view": "analytics.v_bi_completions",
+      "activity": true,
+      "columns": [
+        {
+          "name": "occurred_at",
+          "type": "timestamptz",
+          "meaning": "When the card was completed",
+          "example": "2026-12-03T10:00:00Z",
+          "ops": [
+            "<",
+            ">",
+            "<=",
+            ">="
+          ],
+          "aggs": []
+        },
+        {
+          "name": "card_id",
+          "type": "int",
+          "meaning": "Card id",
+          "example": 123,
+          "ops": [
+            "=",
+            "!=",
+            "in"
+          ],
+          "aggs": []
+        },
+        {
+          "name": "card_name",
+          "type": "text",
+          "meaning": "Card title",
+          "example": "PBX server updation",
+          "ops": [
+            "=",
+            "!=",
+            "like",
+            "in"
+          ],
+          "aggs": []
+        },
+        {
+          "name": "board_name",
+          "type": "text",
+          "meaning": "Board name",
+          "example": "Planka",
+          "ops": [
+            "=",
+            "!=",
+            "like",
+            "in"
+          ],
+          "aggs": []
+        },
+        {
+          "name": "from_list",
+          "type": "text",
+          "meaning": "List moved from",
+          "example": "Doing",
+          "ops": [
+            "=",
+            "!=",
+            "like",
+            "in"
+          ],
+          "aggs": []
+        },
+        {
+          "name": "to_list",
+          "type": "text",
+          "meaning": "List moved to",
+          "example": "Done",
+          "ops": [
+            "=",
+            "!=",
+            "like",
+            "in"
+          ],
+          "aggs": []
+        },
+        {
+          "name": "user_id",
+          "type": "int",
+          "meaning": "Assignee user id",
+          "example": 7,
+          "ops": [
+            "=",
+            "!=",
+            "in"
+          ],
+          "aggs": []
+        },
+        {
+          "name": "username",
+          "type": "text",
+          "meaning": "Assignee username",
+          "example": "anirudhx7",
+          "ops": [
+            "=",
+            "!=",
+            "like",
+            "in"
+          ],
+          "aggs": []
+        },
+        {
+          "name": "display_name",
+          "type": "text",
+          "meaning": "Assignee display name",
+          "example": "Anirudh",
+          "ops": [
+            "=",
+            "!=",
+            "like",
+            "in"
+          ],
+          "aggs": []
+        },
+        {
+          "name": "actor_name",
+          "type": "text",
+          "meaning": "Person who moved the card",
+          "example": "Anirudh",
+          "ops": [
+            "=",
+            "!=",
+            "like",
+            "in"
+          ],
+          "aggs": []
+        }
+      ]
+    },
+    {
+      "name": "events",
+      "view": "analytics.v_bi_events",
+      "activity": true,
+      "columns": [
+        {
+          "name": "occurred_at",
+          "type": "timestamptz",
+          "meaning": "When the event happened",
+          "example": "2026-12-03T10:00:00Z",
+          "ops": [
+            "<",
+            ">",
+            "<=",
+            ">="
+          ],
+          "aggs": []
+        },
+        {
+          "name": "event_type",
+          "type": "text",
+          "meaning": "create | move | comment | assign | unassign | checklist_complete | archive ...",
+          "example": "move",
+          "ops": [
+            "=",
+            "!=",
+            "in"
+          ],
+          "aggs": []
+        },
+        {
+          "name": "card_id",
+          "type": "int",
+          "meaning": "Card id",
+          "example": 123,
+          "ops": [
+            "=",
+            "!=",
+            "in"
+          ],
+          "aggs": []
+        },
+        {
+          "name": "card_name",
+          "type": "text",
+          "meaning": "Card title",
+          "example": "Gemini CI-CD upgrade",
+          "ops": [
+            "=",
+            "!=",
+            "like",
+            "in"
+          ],
+          "aggs": []
+        },
+        {
+          "name": "board_name",
+          "type": "text",
+          "meaning": "Board name",
+          "example": "Planka",
+          "ops": [
+            "=",
+            "!=",
+            "like",
+            "in"
+          ],
+          "aggs": []
+        },
+        {
+          "name": "from_list",
+          "type": "text",
+          "meaning": "List moved from",
+          "example": "Doing",
+          "ops": [
+            "=",
+            "!=",
+            "like",
+            "in"
+          ],
+          "aggs": []
+        },
+        {
+          "name": "to_list",
+          "type": "text",
+          "meaning": "List moved to",
+          "example": "Done",
+          "ops": [
+            "=",
+            "!=",
+            "like",
+            "in"
+          ],
+          "aggs": []
+        },
+        {
+          "name": "user_id",
+          "type": "int",
+          "meaning": "Person id",
+          "example": 7,
+          "ops": [
+            "=",
+            "!=",
+            "in"
+          ],
+          "aggs": []
+        },
+        {
+          "name": "username",
+          "type": "text",
+          "meaning": "Person username",
+          "example": "anirudhx7",
+          "ops": [
+            "=",
+            "!=",
+            "like",
+            "in"
+          ],
+          "aggs": []
+        },
+        {
+          "name": "display_name",
+          "type": "text",
+          "meaning": "Person display name",
+          "example": "Anirudh",
+          "ops": [
+            "=",
+            "!=",
+            "like",
+            "in"
+          ],
+          "aggs": []
+        }
+      ]
+    },
+    {
+      "name": "checklists",
+      "view": "analytics.v_bi_tasks",
+      "activity": false,
+      "columns": [
+        {
+          "name": "task_id",
+          "type": "int",
+          "meaning": "Checklist task id",
+          "example": 88,
+          "ops": [
+            "=",
+            "!=",
+            "in"
+          ],
+          "aggs": []
+        },
+        {
+          "name": "card_id",
+          "type": "int",
+          "meaning": "Card id",
+          "example": 123,
+          "ops": [
+            "=",
+            "!=",
+            "in"
+          ],
+          "aggs": []
+        },
+        {
+          "name": "card_name",
+          "type": "text",
+          "meaning": "Card title",
+          "example": "Gemini CI-CD upgrade",
+          "ops": [
+            "=",
+            "!=",
+            "like",
+            "in"
+          ],
+          "aggs": []
+        },
+        {
+          "name": "list_name",
+          "type": "text",
+          "meaning": "Card current list",
+          "example": "Doing",
+          "ops": [
+            "=",
+            "!=",
+            "like",
+            "in"
+          ],
+          "aggs": []
+        },
+        {
+          "name": "task_name",
+          "type": "text",
+          "meaning": "Checklist subtask name",
+          "example": "Write test plan",
+          "ops": [
+            "=",
+            "!=",
+            "like",
+            "in"
+          ],
+          "aggs": []
+        },
+        {
+          "name": "is_completed",
+          "type": "bool",
+          "meaning": "Subtask completed",
+          "example": true,
+          "ops": [
+            "=",
+            "!="
+          ],
+          "aggs": []
+        },
+        {
+          "name": "is_open",
+          "type": "bool",
+          "meaning": "Parent card is open",
+          "example": true,
+          "ops": [
+            "=",
+            "!="
+          ],
+          "aggs": []
+        },
+        {
+          "name": "is_archived",
+          "type": "bool",
+          "meaning": "Parent card is archived",
+          "example": false,
+          "ops": [
+            "=",
+            "!="
+          ],
+          "aggs": []
+        },
+        {
+          "name": "is_trash",
+          "type": "bool",
+          "meaning": "Parent card is in trash",
+          "example": false,
+          "ops": [
+            "=",
+            "!="
+          ],
+          "aggs": []
+        },
+        {
+          "name": "assignee_name",
+          "type": "text",
+          "meaning": "Subtask assignee (often null)",
+          "example": "Anirudh",
+          "ops": [
+            "=",
+            "!=",
+            "like",
+            "is_null",
+            "not_null"
+          ],
+          "aggs": []
+        },
+        {
+          "name": "created_at",
+          "type": "timestamptz",
+          "meaning": "Subtask created time",
+          "example": "2026-12-01T09:00:00Z",
+          "ops": [
+            "<",
+            ">",
+            "<=",
+            ">="
+          ],
+          "aggs": []
+        },
+        {
+          "name": "updated_at",
+          "type": "timestamptz",
+          "meaning": "Subtask last update time",
+          "example": "2026-12-03T09:00:00Z",
+          "ops": [
+            "<",
+            ">",
+            "<=",
+            ">="
+          ],
+          "aggs": []
+        }
+      ]
+    },
+    {
+      "name": "lists",
+      "view": "analytics.v_bi_lists",
+      "activity": false,
+      "columns": [
+        {
+          "name": "list_id",
+          "type": "int",
+          "meaning": "List id",
+          "example": 12,
+          "ops": [
+            "=",
+            "!=",
+            "in"
+          ],
+          "aggs": []
+        },
+        {
+          "name": "board_name",
+          "type": "text",
+          "meaning": "Board name",
+          "example": "Planka",
+          "ops": [
+            "=",
+            "!=",
+            "like",
+            "in"
+          ],
+          "aggs": []
+        },
+        {
+          "name": "list_name",
+          "type": "text",
+          "meaning": "List name",
+          "example": "Doing",
+          "ops": [
+            "=",
+            "!=",
+            "like",
+            "in"
+          ],
+          "aggs": []
+        },
+        {
+          "name": "list_type",
+          "type": "text",
+          "meaning": "List type ('active')",
+          "example": "active",
+          "ops": [
+            "=",
+            "!=",
+            "in"
+          ],
+          "aggs": []
+        },
+        {
+          "name": "open_cards",
+          "type": "int",
+          "meaning": "Open cards in the list",
+          "example": 12,
+          "ops": [
+            "=",
+            "!=",
+            "<",
+            ">",
+            "<=",
+            ">="
+          ],
+          "aggs": [
+            "sum",
+            "avg",
+            "min",
+            "max"
+          ]
+        },
+        {
+          "name": "total_cards",
+          "type": "int",
+          "meaning": "All cards in the list",
+          "example": 20,
+          "ops": [
+            "=",
+            "!=",
+            "<",
+            ">",
+            "<=",
+            ">="
+          ],
+          "aggs": [
+            "sum",
+            "avg",
+            "min",
+            "max"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "users",
+      "view": "analytics.v_bi_users",
+      "activity": false,
+      "columns": [
+        {
+          "name": "user_id",
+          "type": "int",
+          "meaning": "User id",
+          "example": 7,
+          "ops": [
+            "=",
+            "!=",
+            "in"
+          ],
+          "aggs": []
+        },
+        {
+          "name": "username",
+          "type": "text",
+          "meaning": "Username",
+          "example": "anirudhx7",
+          "ops": [
+            "=",
+            "!=",
+            "like",
+            "in"
+          ],
+          "aggs": []
+        },
+        {
+          "name": "display_name",
+          "type": "text",
+          "meaning": "Display name",
+          "example": "Anirudh",
+          "ops": [
+            "=",
+            "!=",
+            "like",
+            "in"
+          ],
+          "aggs": []
+        },
+        {
+          "name": "role",
+          "type": "text",
+          "meaning": "Role",
+          "example": "admin",
+          "ops": [
+            "=",
+            "!=",
+            "in"
+          ],
+          "aggs": []
+        },
+        {
+          "name": "is_deactivated",
+          "type": "bool",
+          "meaning": "Account deactivated",
+          "example": false,
+          "ops": [
+            "=",
+            "!="
+          ],
+          "aggs": []
+        },
+        {
+          "name": "open_cards",
+          "type": "int",
+          "meaning": "Open cards currently assigned",
+          "example": 12,
+          "ops": [
+            "=",
+            "!=",
+            "<",
+            ">",
+            "<=",
+            ">="
+          ],
+          "aggs": [
+            "sum",
+            "avg",
+            "min",
+            "max"
+          ]
+        },
+        {
+          "name": "cards_assigned",
+          "type": "int",
+          "meaning": "All cards currently assigned",
+          "example": 20,
+          "ops": [
+            "=",
+            "!=",
+            "<",
+            ">",
+            "<=",
+            ">="
+          ],
+          "aggs": [
+            "sum",
+            "avg",
+            "min",
+            "max"
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,61 @@
+{
+  "note": "Golden test set for planka-insights. 'expect.intent' is the intent the AI or keyword layer must choose. 'expect.rows' holds verified values used for regression (only where they were hand-checked against the DB). Run with: sudo -u planka-insights node /opt/planka-insights/tests/golden.js",
+  "cases": [
+    { "id": "g01", "q": "how much work did everyone get done last month", "expect": { "intent": "B2" } },
+    { "id": "g02", "q": "How many tasks did each person complete in November?", "expect": { "intent": "B2",
+        "rows": { "Ashish AK": { "cards_completed": 35, "completion_events": 35 }, "Shubham": { "cards_completed": 13, "completion_events": 15 } } } },
+    { "id": "g03", "q": "who got the most done in November", "expect": { "intent": "B3" } },
+    { "id": "g04", "q": "show me the monthly completion trend", "expect": { "intent": "B4" } },
+    { "id": "g05", "q": "month by month who completed what", "expect": { "intent": "B5" } },
+    { "id": "g06", "q": "were cards completed into Done or Daily-completed-tasks", "expect": { "intent": "B6" } },
+    { "id": "g07", "q": "which cards were completed and then reopened", "expect": { "intent": "B7" } },
+    { "id": "g08", "q": "how long do tasks take from Doing to Done", "expect": { "intent": "B8" } },
+    { "id": "g09", "q": "which cards were completed in October", "expect": { "intent": "B1",
+        "from": "2026-10-01T00:00:00.000Z", "to": "2026-11-01T00:00:00.000Z" } },
+    { "id": "g10", "q": "how many tasks did each person complete in Q4", "expect": { "intent": "B2",
+        "rows": { "Ashish AK": { "cards_completed": 46 }, "Shubham": { "cards_completed": 42 },
+                  "Anirudh": { "cards_completed": 2 }, "Aaydee": { "cards_completed": 1 } } } },
+
+    { "id": "g11", "q": "how many comments did each person write in November", "expect": { "intent": "C1" } },
+    { "id": "g12", "q": "how many different cards did each person comment on in November", "expect": { "intent": "C2" } },
+    { "id": "g13", "q": "who commented the most in November", "expect": { "intent": "C3" } },
+    { "id": "g14", "q": "show me the comments with their text from Shubham in November", "expect": { "intent": "C4", "user": "Shubham" } },
+    { "id": "g15", "q": "which cards have the most comments", "expect": { "intent": "C5" } },
+    { "id": "g16", "q": "comment trend by month", "expect": { "intent": "C6" } },
+
+    { "id": "g17", "q": "how many cards are in each list right now", "expect": { "intent": "A1" } },
+    { "id": "g18", "q": "give me a summary of every board", "expect": { "intent": "A2" } },
+    { "id": "g19", "q": "how many open cards does each person have", "expect": { "intent": "A3" } },
+    { "id": "g20", "q": "which open cards have nobody assigned", "expect": { "intent": "A4" } },
+    { "id": "g21", "q": "which cards are overdue", "expect": { "intent": "A5" } },
+    { "id": "g22", "q": "which cards have been in a list longer than 14 days", "expect": { "intent": "A6", "n": 14 } },
+    { "id": "g23", "q": "how many cards are in the archive", "expect": { "intent": "A7" } },
+    { "id": "g24", "q": "which cards have had no activity for 14 days", "expect": { "intent": "A8", "n": 14 } },
+    { "id": "g25", "q": "what is each person working on right now", "expect": { "intent": "A9" } },
+    { "id": "g26", "q": "find the card called tag management", "expect": { "intent": "A10" } },
+
+    { "id": "g27", "q": "who created the most cards in November", "expect": { "intent": "D1" } },
+    { "id": "g28", "q": "who created the most cards", "expect": { "intentIn": ["D1", "D2"] } },
+    { "id": "g28b", "q": "who is the top creator", "expect": { "intent": "D2" } },
+    { "id": "g29", "q": "how many cards were created each month", "expect": { "intent": "D3" } },
+    { "id": "g30", "q": "show me every card assigned to Ashish", "expect": { "intent": "D4", "user": "Ashish AK" } },
+    { "id": "g31", "q": "how many times did people assign or unassign cards", "expect": { "intent": "D5" } },
+
+    { "id": "g32", "q": "how many checklist items did each person finish", "expect": { "intent": "E1" } },
+    { "id": "g33", "q": "how complete is each card checklist", "expect": { "intent": "E2" } },
+    { "id": "g34", "q": "who completed the most checklist items", "expect": { "intent": "E3" } },
+    { "id": "g35", "q": "which checklist items are still open", "expect": { "intent": "E4" } },
+
+    { "id": "g36", "q": "give me the full monthly report for Ashish", "expect": { "intent": "F1", "user": "Ashish AK" } },
+    { "id": "g37", "q": "give me a full report for every board", "expect": { "intent": "F2" } },
+    { "id": "g38", "q": "compare boards month by month", "expect": { "intent": "F3" } },
+    { "id": "g39", "q": "show me everything Ashish did in November", "expect": { "intent": "F4", "user": "Ashish AK" } },
+    { "id": "g40", "q": "how far back does the data go", "expect": { "intent": "G1" } },
+    { "id": "g41", "q": "how reliable is the data", "expect": { "intent": "G2" } },
+
+    { "id": "g42", "q": "who is the busiest person right now", "expect": { "intentIn": ["A3", "A9"] } },
+    { "id": "g43", "q": "what happened last week", "expect": { "intent": "F4", "from": "2026-11-23T00:00:00.000Z" } },
+    { "id": "g44", "q": "give me a status update on the trello board", "expect": { "intent": "A2" } },
+    { "id": "g45", "q": "how many things got finished in the last 14 days", "expect": { "intentIn": ["B2", "B1"] } }
+  ]
+}

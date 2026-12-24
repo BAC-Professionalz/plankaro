@@ -1,0 +1,83 @@
+/* Planka custom theme (dev) - light default, optional dark */
+html[data-theme="dark"] body,
+html[data-theme="dark"] #app,
+html[data-theme="dark"] #root {
+  background: #121417 !important;
+  color: #e6e8eb !important;
+}
+html[data-theme="dark"] body {
+  color-scheme: dark;
+}
+/* Generic surfaces */
+html[data-theme="dark"] .ui.segment,
+html[data-theme="dark"] .ui.menu,
+html[data-theme="dark"] .ui.card,
+html[data-theme="dark"] .ui.cards > .card,
+html[data-theme="dark"] .ui.table,
+html[data-theme="dark"] .ui.form input,
+html[data-theme="dark"] .ui.form textarea,
+html[data-theme="dark"] .ui.input input,
+html[data-theme="dark"] .ui.dropdown,
+html[data-theme="dark"] .ui.selection.dropdown,
+html[data-theme="dark"] .ui.popup,
+html[data-theme="dark"] .ui.modal,
+html[data-theme="dark"] .ui.modal > .content,
+html[data-theme="dark"] .ui.modal > .header,
+html[data-theme="dark"] .ui.modal > .actions {
+  background: #1b1f24 !important;
+  color: #e6e8eb !important;
+  border-color: #2a313a !important;
+}
+/* Headers/text */
+html[data-theme="dark"] .ui.header,
+html[data-theme="dark"] h1, html[data-theme="dark"] h2,
+html[data-theme="dark"] h3, html[data-theme="dark"] h4,
+html[data-theme="dark"] label,
+html[data-theme="dark"] .ui.label {
+  color: #e6e8eb !important;
+}
+/* Muted text */
+html[data-theme="dark"] .meta,
+html[data-theme="dark"] .description,
+html[data-theme="dark"] .ui.secondary.text {
+  color: #b7c0ca !important;
+}
+/* Inputs */
+html[data-theme="dark"] .ui.form input,
+html[data-theme="dark"] .ui.form textarea,
+html[data-theme="dark"] .ui.input input,
+html[data-theme="dark"] .ui.search > .results {
+  background: #15191e !important;
+  color: #e6e8eb !important;
+  border-color: #3a4450 !important;
+}
+/* Buttons keep Planka blue feel but readable */
+html[data-theme="dark"] .ui.button:not(.primary):not(.positive):not(.negative):not(.red):not(.green) {
+  background: #2a313a !important;
+  color: #e6e8eb !important;
+}
+/* Links */
+html[data-theme="dark"] a { color: #7cc4ff; }
+/* Scrollbars */
+html[data-theme="dark"] ::-webkit-scrollbar { width: 10px; height: 10px; }
+html[data-theme="dark"] ::-webkit-scrollbar-thumb { background: #3a4450; border-radius: 8px; }
+html[data-theme="dark"] ::-webkit-scrollbar-track { background: #171a1f; }
+
+/* Small toggle button */
+#planka-theme-toggle {
+  position: fixed;
+  left: 22px;
+  bottom: 78px; /* above Reports button */
+  z-index: 2147482998;
+  border: 1px solid rgba(255,255,255,.25);
+  border-radius: 999px;
+  padding: 8px 12px;
+  font: 600 12px system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+  background: #2a313a;
+  color: #fff;
+  cursor: pointer;
+  box-shadow: 0 4px 14px rgba(0,0,0,.25);
+}
+#planka-theme-toggle:hover { transform: translateY(-1px); }
+html[data-theme="dark"] #planka-theme-toggle { background: #f0f3f6; color: #111827; border-color: #d1d5db; }
+@media (max-width: 700px) { #planka-theme-toggle { left: 14px; bottom: 68px; } }

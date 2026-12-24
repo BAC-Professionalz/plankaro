@@ -1,0 +1,22 @@
+#!/usr/bin/env python3
+import json, os, sys, subprocess
+cfg = json.load(open('/etc/planka-insights/config.json'))
+db = cfg['database']
+sql = sys.stdin.read() if not sys.argv[1:] else ' '.join(sys.argv[1:])
+if not sql.strip():
+    print('NO_SQL'); sys.exit(2)
+# defense in depth (DB role is already read-only)
+import re
+s = sql.strip().rstrip(';').strip()
+if re.search(r'\b(insert|update|delete|drop|alter|create|grant|revoke|truncate|copy|vacuum|analyze|comment|set|do|call|execute|prepare|refresh|reindex|cluster|lock|notify|listen|unlisten|checkpoint|discard|load|security|import)\b', s, re.I):
+    print('BLOCKED: write/admin SQL not allowed'); sys.exit(3)
+if not re.match(r'^(select|with|explain|values|table|show)\b', s, re.I):
+    print('BLOCKED: only SELECT/WITH/EXPLAIN/SHOW allowed'); sys.exit(3)
+env = os.environ.copy()
+env['PGPASSWORD'] = db.get('password','')
+cmd = ['psql', '-h', db.get('host','127.0.0.1'), '-p', str(db.get('port',5432)), '-U', db.get('user','planka_ro'), '-d', db.get('database','planka'), '-v', 'ON_ERROR_STOP=1', '-P', 'pager=off', '-P', 'footer=off', '-c', s]
+r = subprocess.run(cmd, env=env, capture_output=True, text=True)
+sys.stdout.write(r.stdout)
+if r.returncode != 0:
+    sys.stderr.write(r.stderr)
+sys.exit(r.returncode)

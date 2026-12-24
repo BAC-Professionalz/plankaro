@@ -1,0 +1,10 @@
+[Unit]
+Description=Refresh Planka due-date ICS calendar feed every 30 minutes
+
+[Timer]
+OnCalendar=*:0/30
+Persistent=true
+Unit=planka-calendar-feed.service
+
+[Install]
+WantedBy=timers.target

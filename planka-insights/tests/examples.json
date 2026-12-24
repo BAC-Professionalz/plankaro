@@ -1,0 +1,224 @@
+[
+  {
+    "question": "how many cards are in each list?",
+    "spec": {
+      "source": "cards",
+      "select": [{ "agg": "count", "col": "card_id", "as": "cards" }],
+      "filters": [{ "col": "is_open", "op": "=", "val": true }],
+      "group_by": ["list_name"],
+      "order_by": [{ "col": "cards", "dir": "desc" }],
+      "limit": 50,
+      "interpretation": "Count open cards grouped by list."
+    }
+  },
+  {
+    "question": "what is overdue right now?",
+    "spec": {
+      "source": "cards",
+      "select": [
+        { "col": "card_name" },
+        { "col": "list_name" },
+        { "col": "assigned_members" },
+        { "col": "due_date" }
+      ],
+      "filters": [
+        { "col": "is_open", "op": "=", "val": true },
+        { "col": "is_overdue", "op": "=", "val": true }
+      ],
+      "order_by": [{ "col": "due_date", "dir": "asc" }],
+      "limit": 200,
+      "interpretation": "Open cards whose due date has passed."
+    }
+  },
+  {
+    "question": "which cards have no due date?",
+    "spec": {
+      "source": "cards",
+      "select": [{ "col": "card_name" }, { "col": "list_name" }],
+      "filters": [
+        { "col": "is_open", "op": "=", "val": true },
+        { "col": "due_date", "op": "is_null" }
+      ],
+      "order_by": [{ "col": "card_name", "dir": "asc" }],
+      "limit": 200,
+      "interpretation": "Open cards with no due date."
+    }
+  },
+  {
+    "question": "cards in doing with no due date",
+    "spec": {
+      "source": "cards",
+      "select": [{ "col": "card_name" }, { "col": "list_name" }],
+      "filters": [
+        { "col": "is_open", "op": "=", "val": true },
+        { "col": "list_name", "op": "like", "val": "Doing" },
+        { "col": "due_date", "op": "is_null" }
+      ],
+      "limit": 200,
+      "interpretation": "Open cards in Doing with no due date."
+    }
+  },
+  {
+    "question": "any cards nobody is working on?",
+    "spec": {
+      "source": "cards",
+      "select": [{ "col": "card_name" }, { "col": "list_name" }],
+      "filters": [
+        { "col": "is_open", "op": "=", "val": true },
+        { "col": "assigned_count", "op": "=", "val": 0 }
+      ],
+      "limit": 200,
+      "interpretation": "Open cards with no assignee."
+    }
+  },
+  {
+    "question": "who has the most cards in doing?",
+    "spec": {
+      "source": "assignments",
+      "select": [
+        { "col": "display_name" },
+        { "agg": "count", "col": "card_id", "as": "cards" }
+      ],
+      "filters": [
+        { "col": "is_open", "op": "=", "val": true },
+        { "col": "list_name", "op": "like", "val": "Doing" }
+      ],
+      "group_by": ["display_name"],
+      "order_by": [{ "col": "cards", "dir": "desc" }],
+      "limit": 10,
+      "interpretation": "Open cards in Doing counted per assignee."
+    }
+  },
+  {
+    "question": "what is anirudh working on right now?",
+    "spec": {
+      "source": "assignments",
+      "select": [{ "col": "card_name" }, { "col": "list_name" }, { "col": "due_date" }],
+      "filters": [
+        { "col": "is_open", "op": "=", "val": true },
+        { "col": "display_name", "op": "like", "val": "anirudh" }
+      ],
+      "order_by": [{ "col": "list_name", "dir": "asc" }],
+      "limit": 200,
+      "interpretation": "Open cards assigned to anyone whose name matches Anirudh."
+    }
+  },
+  {
+    "question": "how many cards does each person have open?",
+    "spec": {
+      "source": "assignments",
+      "select": [
+        { "col": "display_name" },
+        { "agg": "count", "col": "card_id", "as": "open_cards" }
+      ],
+      "filters": [{ "col": "is_open", "op": "=", "val": true }],
+      "group_by": ["display_name"],
+      "order_by": [{ "col": "open_cards", "dir": "desc" }],
+      "limit": 50,
+      "interpretation": "Open cards counted per assignee."
+    }
+  },
+  {
+    "question": "which cards were created today?",
+    "spec": {
+      "source": "cards",
+      "select": [{ "col": "card_name" }, { "col": "list_name" }, { "col": "effective_created_at" }],
+      "filters": [{ "col": "is_open", "op": "=", "val": true }],
+      "time_range": {
+        "col": "effective_created_at",
+        "from": "2026-12-09T00:00:00+05:30",
+        "to": "2026-12-09T23:59:59+05:30"
+      },
+      "order_by": [{ "col": "effective_created_at", "dir": "desc" }],
+      "limit": 200,
+      "interpretation": "Open cards created today in IST."
+    }
+  },
+  {
+    "question": "how many comments has shubham posted since 1 dec?",
+    "spec": {
+      "source": "comments",
+      "select": [{ "agg": "count", "col": "comment_id", "as": "comments" }],
+      "filters": [{ "col": "display_name", "op": "like", "val": "shubham" }],
+      "time_range": { "col": "occurred_at", "from": "2026-11-30T18:30:00Z" },
+      "limit": 10,
+      "interpretation": "Comments authored by anyone matching Shubham since 1 Dec 2026 IST."
+    }
+  },
+  {
+    "question": "which card has the most comments?",
+    "spec": {
+      "source": "cards",
+      "select": [{ "col": "card_name" }, { "col": "comment_count" }],
+      "filters": [{ "col": "is_open", "op": "=", "val": true }],
+      "order_by": [{ "col": "comment_count", "dir": "desc" }],
+      "limit": 1,
+      "interpretation": "The open card with the most comments."
+    }
+  },
+  {
+    "question": "cards that never got a comment",
+    "spec": {
+      "source": "cards",
+      "select": [{ "col": "card_name" }, { "col": "list_name" }],
+      "filters": [
+        { "col": "is_open", "op": "=", "val": true },
+        { "col": "comment_count", "op": "=", "val": 0 }
+      ],
+      "limit": 200,
+      "interpretation": "Open cards with zero comments."
+    }
+  },
+  {
+    "question": "which cards have more than one person assigned?",
+    "spec": {
+      "source": "cards",
+      "select": [{ "col": "card_name" }, { "col": "list_name" }, { "col": "assigned_members" }],
+      "filters": [
+        { "col": "is_open", "op": "=", "val": true },
+        { "col": "assigned_count", "op": ">", "val": 1 }
+      ],
+      "order_by": [{ "col": "assigned_count", "dir": "desc" }],
+      "limit": 200,
+      "interpretation": "Open cards with two or more assignees."
+    }
+  },
+  {
+    "question": "how old are the cards in to do?",
+    "spec": {
+      "source": "cards",
+      "select": [{ "col": "card_name" }, { "col": "age_days" }, { "col": "age_basis" }],
+      "filters": [
+        { "col": "is_open", "op": "=", "val": true },
+        { "col": "list_name", "op": "like", "val": "To Do" }
+      ],
+      "order_by": [{ "col": "age_days", "dir": "desc" }],
+      "limit": 200,
+      "interpretation": "Open To Do cards ordered by age in days."
+    }
+  },
+  {
+    "question": "what moved to done yesterday?",
+    "spec": {
+      "source": "events",
+      "select": [
+        { "col": "card_name" },
+        { "col": "from_list" },
+        { "col": "to_list" },
+        { "col": "occurred_at" }
+      ],
+      "filters": [
+        { "col": "event_type", "op": "=", "val": "move" },
+        { "col": "to_list", "op": "like", "val": "Done" }
+      ],
+      "time_range": {
+        "col": "occurred_at",
+        "from": "2026-12-08T00:00:00+05:30",
+        "to": "2026-12-08T23:59:59+05:30"
+      },
+      "order_by": [{ "col": "occurred_at", "dir": "desc" }],
+      "limit": 200,
+      "interpretation": "Cards moved into Done yesterday in IST."
+    }
+  }
+]
