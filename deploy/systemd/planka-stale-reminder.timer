@@ -1,8 +1,8 @@
 [Unit]
-Description=Run Planka stale-card reminder daily at 18:30 IST
+Description=Run Planka stale-card reminder daily at 18:20 IST
 
 [Timer]
-OnCalendar=*-*-* 18:30:00 Asia/Kolkata
+OnCalendar=*-*-* 18:20:00 Asia/Kolkata
 Persistent=true
 Unit=planka-stale-reminder.service
 
