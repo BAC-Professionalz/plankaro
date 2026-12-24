@@ -249,13 +249,20 @@ SELECT e.source,
 FROM all_ev e;
 
 -- ------------------------------------------------------------ completions
--- "Completed" = moved into Done or Daily-completed-tasks.
+-- "Completed" = moved into Done or Daily-completed-tasks AND card has the "Completed" label.
 CREATE OR REPLACE VIEW analytics.v_completion_events AS
-SELECT *
-FROM analytics.v_events
-WHERE event_type = 'move'
-  AND to_list IN ('Done', 'Daily-completed-tasks')
-  AND NOT is_excluded;
+SELECT e.*
+FROM analytics.v_events e
+WHERE e.event_type = 'move'
+  AND e.to_list IN ('Done', 'Daily-completed-tasks')
+  AND NOT e.is_excluded
+  AND EXISTS (
+    SELECT 1
+    FROM card_label cl
+    JOIN label lb ON lb.id = cl.label_id
+    WHERE cl.card_id = e.card_id
+      AND lower(lb.name) = 'completed'
+  );
 
 -- --------------------------------------------------------------- comments
 CREATE OR REPLACE VIEW analytics.v_comments AS
