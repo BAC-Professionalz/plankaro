@@ -1,8 +1,8 @@
 [Unit]
-Description=Run Planka Auto Archive Daily
+Description=Run Planka Auto Archive Daily at 20:10 IST
 
 [Timer]
-OnCalendar=*-*-* 03:00:00 Asia/Kolkata
+OnCalendar=*-*-* 20:10:00 Asia/Kolkata
 Persistent=true
 Unit=planka-auto-archive.service
 
