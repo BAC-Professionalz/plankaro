@@ -108,11 +108,11 @@ jobs:
             -o UserKnownHostsFile="$SSH_DIR/known_hosts"
             -o StrictHostKeyChecking=yes -o BatchMode=yes -o ConnectTimeout=15)
 
-          ssh "${SSH_OPTS[@]}" "$DEPLOY_USER@$DEPLOY_HOST" bash -s -- "${RUN_BACKUP:-yes}" "${DEPLOY_PATH:-}" <<'REMOTE'
+          ssh "${SSH_OPTS[@]}" "$DEPLOY_USER@$DEPLOY_HOST" bash -s -- "${RUN_BACKUP:-yes}" "${DEPLOY_PATH:-__DEFAULT__}" <<'REMOTE'
           set -euo pipefail
-          RUN_BACKUP="$1"
-          APP_DIR="$2"
-          if [ -z "$APP_DIR" ]; then
+          RUN_BACKUP="${1:-yes}"
+          APP_DIR="${2:-__DEFAULT__}"
+          if [ "$APP_DIR" = "__DEFAULT__" ] || [ -z "$APP_DIR" ]; then
             APP_DIR="$HOME/plankaro"
           fi
           case "$APP_DIR" in
@@ -187,10 +187,14 @@ jobs:
             APP_DIR="$(ssh "${SSH_OPTS[@]}" "$DEPLOY_USER@$DEPLOY_HOST" 'printf "%s\n" "$HOME/plankaro"')"
           fi
 
-          ssh "${SSH_OPTS[@]}" "$DEPLOY_USER@$DEPLOY_HOST" bash -s -- "${RUN_DEPLOY_SCRIPT:-no}" "$APP_DIR" <<'REMOTE'
+          ssh "${SSH_OPTS[@]}" "$DEPLOY_USER@$DEPLOY_HOST" bash -s -- "${RUN_DEPLOY_SCRIPT:-no}" "${APP_DIR:-__DEFAULT__}" <<'REMOTE'
           set -euo pipefail
-          RUN_DEPLOY_SCRIPT="$1"
-          APP_DIR="$2"
+          RUN_DEPLOY_SCRIPT="${1:-no}"
+          APP_DIR="${2:-__DEFAULT__}"
+          if [ "$APP_DIR" = "__DEFAULT__" ] || [ -z "$APP_DIR" ]; then
+            echo "ERROR: deploy path is empty"
+            exit 1
+          fi
           cd "$APP_DIR"
 
           if [ "$RUN_DEPLOY_SCRIPT" = "yes" ]; then
