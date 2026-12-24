@@ -90,9 +90,38 @@ async function moveCards(client, board, fromList, toList, cards, reasonFn) {
             AND c.is_closed = false
             AND c.list_changed_at IS NOT NULL
             AND c.list_changed_at <= $3
+            AND EXISTS (
+              SELECT 1
+              FROM card_label cl
+              JOIN label lb ON lb.id = cl.label_id
+              WHERE cl.card_id = c.id
+                AND lower(lb.name) = lower($4)
+            )
           ORDER BY c.list_changed_at ASC
-        `, [boardId, src.id, cutoff]);
-                movedCount += await moveCards(c, { id: boardId }, src, archive, cards, (r) => `in ${src.name} since ${r.list_changed_at ? new Date(r.list_changed_at).toISOString() : "unknown"}`);
+        `, [boardId, src.id, cutoff, DAILY_MOVE_REQUIRED_LABEL]);
+
+        const { rows: skipped } = await c.query(`
+          SELECT c.id, c.name AS card_name
+          FROM card c
+          WHERE c.board_id = $1
+            AND c.list_id = $2
+            AND c.is_closed = false
+            AND c.list_changed_at IS NOT NULL
+            AND c.list_changed_at <= $3
+            AND NOT EXISTS (
+              SELECT 1
+              FROM card_label cl
+              JOIN label lb ON lb.id = cl.label_id
+              WHERE cl.card_id = c.id
+                AND lower(lb.name) = lower($4)
+            )
+          ORDER BY c.list_changed_at ASC
+        `, [boardId, src.id, cutoff, DAILY_MOVE_REQUIRED_LABEL]);
+        for (const r of skipped) {
+          console.log('skip (no ' + DAILY_MOVE_REQUIRED_LABEL + ' label, archive rule)', (r.card_name || r.id));
+        }
+
+        movedCount += await moveCards(c, { id: boardId }, src, archive, cards, (r) => `in ${src.name} since ${r.list_changed_at ? new Date(r.list_changed_at).toISOString() : "unknown"} (label: ${DAILY_MOVE_REQUIRED_LABEL})`);
       }
     }
 
