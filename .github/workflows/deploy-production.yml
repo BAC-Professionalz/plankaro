@@ -52,7 +52,7 @@ jobs:
       ENABLE_SENSITIVE_TIMERS: ${{ secrets.ENABLE_SENSITIVE_TIMERS }}
       ENABLE_COMMENT_NOTIFY: ${{ secrets.ENABLE_COMMENT_NOTIFY }}
     steps:
-      - name: Validate required secrets
+      - name: Validate required secrets and inputs
         shell: bash
         run: |
           set -euo pipefail
@@ -63,6 +63,10 @@ jobs:
               missing=1
             fi
           done
+          if [ "${TARGET_REF:-main}" != "main" ]; then
+            echo "::error::Only main is allowed for production deploy."
+            missing=1
+          fi
           [ "$missing" -eq 0 ]
 
       - name: Checkout selected ref
@@ -70,84 +74,147 @@ jobs:
         with:
           ref: ${{ inputs.target_ref }}
 
-      - name: Deploy over SSH (manual, approved)
-        uses: appleboy/ssh-action@2ead5e36573f08b82fbfce1504f1a4b05a647c6f # v1.2.2
-        with:
-          host: ${{ secrets.DEPLOY_HOST }}
-          username: ${{ secrets.DEPLOY_USER }}
-          key: ${{ secrets.DEPLOY_SSH_KEY }}
-          fingerprint: ${{ secrets.DEPLOY_FINGERPRINT }}
-          port: ${{ secrets.DEPLOY_PORT || '22' }}
-          command_timeout: 30m
-          envs: TARGET_REF,RUN_BACKUP,RUN_DEPLOY_SCRIPT,DEPLOY_PATH,BASE_URL,TZ_NAME,ENABLE_TIMERS,ENABLE_SENSITIVE_TIMERS,ENABLE_COMMENT_NOTIFY
-          script: |
-            set -euo pipefail
+      - name: Prepare SSH (key + host fingerprint verification)
+        shell: bash
+        run: |
+          set -euo pipefail
+          PORT="${DEPLOY_PORT:-22}"
+          SSH_DIR="$RUNNER_TEMP/deploy-ssh"
+          install -d -m 700 "$SSH_DIR"
+          printf '%s\n' "$DEPLOY_SSH_KEY" > "$SSH_DIR/deploy_key"
+          chmod 600 "$SSH_DIR/deploy_key"
 
-            APP_DIR="${DEPLOY_PATH:-$HOME/plankaro}"
-            BRANCH="${TARGET_REF:-main}"
+          ssh-keyscan -T 10 -t ed25519 -p "$PORT" "$DEPLOY_HOST" 2>/dev/null > "$SSH_DIR/known_hosts" || true
+          if [ ! -s "$SSH_DIR/known_hosts" ]; then
+            echo "::error::Could not fetch SSH host key from $DEPLOY_HOST:$PORT"
+            exit 1
+          fi
 
-            if [ "$BRANCH" != "main" ]; then
-              echo "ERROR: Only main is allowed for production deploy."
+          fps="$(ssh-keygen -lf "$SSH_DIR/known_hosts" | awk '{print $2}')"
+          if ! printf '%s\n' "$fps" | grep -Fxq "$DEPLOY_FINGERPRINT"; then
+            echo "::error::SSH host fingerprint does not match DEPLOY_FINGERPRINT"
+            printf 'Observed: %s\n' "$fps"
+            exit 1
+          fi
+          echo "SSH host fingerprint verified"
+
+      - name: Backup and pre-checks on server
+        shell: bash
+        run: |
+          set -euo pipefail
+          PORT="${DEPLOY_PORT:-22}"
+          SSH_DIR="$RUNNER_TEMP/deploy-ssh"
+          SSH_OPTS=(-i "$SSH_DIR/deploy_key" -p "$PORT"
+            -o UserKnownHostsFile="$SSH_DIR/known_hosts"
+            -o StrictHostKeyChecking=yes -o BatchMode=yes -o ConnectTimeout=15)
+
+          ssh "${SSH_OPTS[@]}" "$DEPLOY_USER@$DEPLOY_HOST" bash -s -- "${RUN_BACKUP:-yes}" "${DEPLOY_PATH:-}" <<'REMOTE'
+          set -euo pipefail
+          RUN_BACKUP="$1"
+          APP_DIR="$2"
+          if [ -z "$APP_DIR" ]; then
+            APP_DIR="$HOME/plankaro"
+          fi
+          case "$APP_DIR" in
+            /|/var/www/planka|/var/www/planka/) echo "ERROR: refusing unsafe DEPLOY_PATH: $APP_DIR"; exit 1 ;;
+          esac
+          if [ "$RUN_BACKUP" = "yes" ]; then
+            if [ ! -x /usr/local/bin/planka-backup.sh ]; then
+              echo "ERROR: Backup requested but /usr/local/bin/planka-backup.sh is missing. Aborting."
               exit 1
             fi
+            echo "==> Running pre-deploy full backup"
+            sudo /usr/local/bin/planka-backup.sh
+          else
+            echo "==> Backup skipped by operator input (not recommended)."
+          fi
+          if [ ! -d "$APP_DIR" ]; then
+            echo "==> Creating $APP_DIR"
+            mkdir -p "$APP_DIR"
+          fi
+          if [ ! -w "$APP_DIR" ]; then
+            echo "ERROR: $APP_DIR is not writable by $(id -un)"
+            exit 1
+          fi
+          echo "==> Target: $(hostname), repo dir: $APP_DIR"
+          REMOTE
 
-            echo "==> Target: $(hostname)"
-            echo "==> Repo dir: $APP_DIR"
-            echo "==> Ref: $BRANCH"
+      - name: Sync code to server
+        shell: bash
+        run: |
+          set -euo pipefail
+          PORT="${DEPLOY_PORT:-22}"
+          SSH_DIR="$RUNNER_TEMP/deploy-ssh"
+          SSH_BASE="-i $SSH_DIR/deploy_key -p $PORT -o UserKnownHostsFile=$SSH_DIR/known_hosts -o StrictHostKeyChecking=yes -o BatchMode=yes -o ConnectTimeout=15"
+          SSH_OPTS=(-i "$SSH_DIR/deploy_key" -p "$PORT"
+            -o UserKnownHostsFile="$SSH_DIR/known_hosts"
+            -o StrictHostKeyChecking=yes -o BatchMode=yes -o ConnectTimeout=15)
 
-            if [ ! -d "$APP_DIR/.git" ]; then
-              echo "ERROR: $APP_DIR is not a git repo. Aborting."
+          APP_DIR="${DEPLOY_PATH:-}"
+          if [ -z "$APP_DIR" ]; then
+            APP_DIR="$(ssh "${SSH_OPTS[@]}" "$DEPLOY_USER@$DEPLOY_HOST" 'printf "%s\n" "$HOME/plankaro"')"
+          fi
+          case "$APP_DIR" in
+            /|/var/www/planka|/var/www/planka/) echo "::error::Refusing unsafe DEPLOY_PATH: $APP_DIR"; exit 1 ;;
+          esac
+
+          if ! command -v rsync >/dev/null 2>&1; then
+            echo "::error::rsync not available on runner"
+            exit 1
+          fi
+
+          echo "==> Syncing commit $GITHUB_SHA to $DEPLOY_HOST:$APP_DIR"
+          rsync -az --delete --exclude '.git/' --exclude 'DEPLOYED_COMMIT' \
+            -e "ssh $SSH_BASE" \
+            "$GITHUB_WORKSPACE/" "$DEPLOY_USER@$DEPLOY_HOST:$APP_DIR/"
+
+          printf '%s\n' "$GITHUB_SHA" | ssh "${SSH_OPTS[@]}" "$DEPLOY_USER@$DEPLOY_HOST" \
+            "cat > '$APP_DIR/DEPLOYED_COMMIT'"
+          echo "==> Synced commit: $GITHUB_SHA"
+
+      - name: Deploy script and health checks
+        shell: bash
+        run: |
+          set -euo pipefail
+          PORT="${DEPLOY_PORT:-22}"
+          SSH_DIR="$RUNNER_TEMP/deploy-ssh"
+          SSH_OPTS=(-i "$SSH_DIR/deploy_key" -p "$PORT"
+            -o UserKnownHostsFile="$SSH_DIR/known_hosts"
+            -o StrictHostKeyChecking=yes -o BatchMode=yes -o ConnectTimeout=15)
+
+          APP_DIR="${DEPLOY_PATH:-}"
+          if [ -z "$APP_DIR" ]; then
+            APP_DIR="$(ssh "${SSH_OPTS[@]}" "$DEPLOY_USER@$DEPLOY_HOST" 'printf "%s\n" "$HOME/plankaro"')"
+          fi
+
+          ssh "${SSH_OPTS[@]}" "$DEPLOY_USER@$DEPLOY_HOST" bash -s -- "${RUN_DEPLOY_SCRIPT:-no}" "$APP_DIR" <<'REMOTE'
+          set -euo pipefail
+          RUN_DEPLOY_SCRIPT="$1"
+          APP_DIR="$2"
+          cd "$APP_DIR"
+
+          if [ "$RUN_DEPLOY_SCRIPT" = "yes" ]; then
+            if [ ! -f deploy/scripts/install-server.sh ]; then
+              echo "ERROR: deploy/scripts/install-server.sh not found"
               exit 1
             fi
+            echo "==> Running install/update script"
+            sudo -E bash deploy/scripts/install-server.sh
+          else
+            echo "==> Deploy script skipped (run_deploy_script=no). Code was synced on server, but install script was not run."
+          fi
 
-            if [ "${RUN_BACKUP:-yes}" = "yes" ]; then
-              if [ ! -x /usr/local/bin/planka-backup.sh ]; then
-                echo "ERROR: Backup requested but /usr/local/bin/planka-backup.sh is missing. Aborting."
-                exit 1
-              fi
-              echo "==> Running pre-deploy full backup"
-              sudo /usr/local/bin/planka-backup.sh
-            else
-              echo "==> Backup skipped by operator input (not recommended)."
-            fi
-
-            cd "$APP_DIR"
-            if [ -n "$(git status --porcelain)" ]; then
-              echo "ERROR: Server repo has local tracked/untracked changes. Aborting to avoid overwriting."
-              git status --short
-              exit 1
-            fi
-
-            git fetch origin --prune
-            git checkout "$BRANCH"
-            if ! git pull --ff-only origin "$BRANCH"; then
-              echo "ERROR: Non fast-forward update on $BRANCH. Aborting to avoid overwriting server state."
-              echo "Resolve branch history manually, then re-run with approval."
-              exit 1
-            fi
-            echo "==> Synced commit: $(git rev-parse --short HEAD)"
-
-            if [ "${RUN_DEPLOY_SCRIPT:-no}" = "yes" ]; then
-              if [ ! -x deploy/scripts/install-server.sh ]; then
-                echo "ERROR: deploy/scripts/install-server.sh not found/executable"
-                exit 1
-              fi
-              echo "==> Running install/update script"
-              sudo -E bash deploy/scripts/install-server.sh
-            else
-              echo "==> Deploy script skipped (run_deploy_script=no). Code was synced on server, but install script was not run."
-            fi
-
-            echo "==> Health checks"
-            if ! systemctl is-active --quiet planka.service; then
-              echo "ERROR: planka.service is not active"
-              systemctl status planka.service --no-pager || true
-              exit 1
-            fi
-            curl -fsS http://127.0.0.1:1337/ >/dev/null
-            echo "Planka UI: OK"
-            if systemctl is-active --quiet planka-insights.service; then
-              curl -fsS http://127.0.0.1:8090/insights/health >/dev/null
-              echo "Insights health: OK"
-            fi
-            echo "==> Deploy finished"
+          echo "==> Health checks"
+          if ! systemctl is-active --quiet planka.service; then
+            echo "ERROR: planka.service is not active"
+            systemctl status planka.service --no-pager || true
+            exit 1
+          fi
+          curl -fsS http://127.0.0.1:1337/ >/dev/null
+          echo "Planka UI: OK"
+          if systemctl is-active --quiet planka-insights.service; then
+            curl -fsS http://127.0.0.1:8090/insights/health >/dev/null
+            echo "Insights health: OK"
+          fi
+          echo "==> Deploy finished"
+          REMOTE
