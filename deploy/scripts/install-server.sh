@@ -87,7 +87,7 @@ if [ ! -f /etc/planka-install.base ] || [ "${FORCE_INSTALL:-0}" = "1" ]; then
   echo "==> Installing base packages"
   $SUDO apt-get update -y
   $SUDO apt-get install -y \
-    git curl rsync nginx postgresql postgresql-contrib build-essential patch \
+    git curl rsync postgresql postgresql-contrib build-essential patch \
     ca-certificates gnupg lsb-release openssl sudo python3 python3-venv python3-pip
   $SUDO touch /etc/planka-install.base
 else
@@ -611,43 +611,7 @@ $SUDO cp "$REPO_DIR"/deploy/systemd/planka-*.timer /etc/systemd/system/
 $SUDO systemctl daemon-reload
 
 # ---------- Nginx ----------
-echo "==> Configuring Nginx"
-$SUDO tee /etc/nginx/sites-available/planka >/dev/null <<NGINX
-server {
-  listen 80 default_server;
-  listen [::]:80 default_server;
-  server_name ${SERVER_NAME};
-  client_max_body_size 100M;
-
-  # Insights API routes are proxied; static /insights/* assets are served by Planka.
-  location ~ ^/insights/(ask|whoami|report|health|models|questions|intent)$ {
-    proxy_pass http://127.0.0.1:8090;
-    proxy_http_version 1.1;
-    proxy_set_header Host \$host;
-    proxy_set_header X-Real-IP \$remote_addr;
-    proxy_set_header X-Forwarded-For \$proxy_add_x_forwarded_for;
-    proxy_set_header X-Forwarded-Proto \$scheme;
-    proxy_read_timeout 120s;
-    proxy_send_timeout 120s;
-  }
-
-  location / {
-    proxy_pass http://127.0.0.1:1337;
-    proxy_http_version 1.1;
-    proxy_set_header Upgrade \$http_upgrade;
-    proxy_set_header Connection "upgrade";
-    proxy_set_header Host \$host;
-    proxy_set_header X-Real-IP \$remote_addr;
-    proxy_set_header X-Forwarded-For \$proxy_add_x_forwarded_for;
-    proxy_set_header X-Forwarded-Proto \$scheme;
-  }
-}
-NGINX
-$SUDO ln -sf /etc/nginx/sites-available/planka /etc/nginx/sites-enabled/planka
-$SUDO rm -f /etc/nginx/sites-enabled/default
-$SUDO nginx -t
-$SUDO systemctl enable --now nginx
-$SUDO systemctl reload nginx
+echo "==> Nginx install/config skipped (production does not use nginx)"
 
 # ---------- Start services / timers ----------
 echo "==> Starting services"
@@ -725,7 +689,7 @@ fi
 echo "==> Full install/update complete"
 echo "Planka URL : $PLANKA_BASE_URL"
 echo "Also direct: http://${PRIMARY_IP}:1337 (UI) / http://${PRIMARY_IP}:8090 (Insights/Reports API)"
-echo "Nginx      : http://${URL_HOST}/ (proxies UI + Insights API on same origin)"
+echo "Nginx      : skipped (production served via cloudflared/direct :1337)"
 echo "DB         : planka (owner planka, read-only planka_ro)"
 if [ "$ADMIN_CREATED" = "1" ]; then
   echo "Admin      : one bootstrap admin created from CI secrets"
