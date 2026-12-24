@@ -38,23 +38,31 @@ REPORTS_DIR="/opt/planka-reports"
 AUTOMATION_DIR="/opt/planka-automation"
 export DEBIAN_FRONTEND=noninteractive
 
-# Optional behaviour flags
-ENABLE_TIMERS="${ENABLE_TIMERS:-1}"
-# Opt-in data-mutating / notification-heavy timers (daily-move, due/stale
-# reminders, calendar feed). Off by default so existing environments are never
-# changed without explicit approval.
-ENABLE_SENSITIVE_TIMERS="${ENABLE_SENSITIVE_TIMERS:-0}"
-ENABLE_COMMENT_NOTIFY="${ENABLE_COMMENT_NOTIFY:-0}"
-SEED_DEFAULT_LISTS="${SEED_DEFAULT_LISTS:-1}"
-DEFAULT_PROJECT_NAME="${DEFAULT_PROJECT_NAME:-Planka}"
-DEFAULT_BOARD_NAME="${DEFAULT_BOARD_NAME:-My Board}"
-DEFAULT_LISTS="${DEFAULT_LISTS:-To Do,Doing,On Hold tasks,tasks daily,Done,Daily-completed-tasks,Archive}"
-
 # Fresh install means Planka .env does not exist yet.
 FRESH_INSTALL=0
 if [ ! -f "$PLANKA_DIR/.env" ]; then
   FRESH_INSTALL=1
 fi
+
+INSTALL_INSIGHTS=0
+if [ -d "$REPO_DIR/planka-insights" ]; then
+  INSTALL_INSIGHTS=1
+fi
+
+# Optional behaviour flags
+ENABLE_TIMERS="${ENABLE_TIMERS:-1}"
+# Auto-archive mutates card state; opt-in only (never enabled silently on update).
+ENABLE_AUTO_ARCHIVE="${ENABLE_AUTO_ARCHIVE:-0}"
+# Opt-in data-mutating / notification-heavy timers (daily-move, due/stale
+# reminders, calendar feed). Off by default so existing environments are never
+# changed without explicit approval.
+ENABLE_SENSITIVE_TIMERS="${ENABLE_SENSITIVE_TIMERS:-0}"
+ENABLE_COMMENT_NOTIFY="${ENABLE_COMMENT_NOTIFY:-0}"
+# Default: seed empty board only on fresh installs, never on existing servers.
+SEED_DEFAULT_LISTS="${SEED_DEFAULT_LISTS:-$FRESH_INSTALL}"
+DEFAULT_PROJECT_NAME="${DEFAULT_PROJECT_NAME:-Planka}"
+DEFAULT_BOARD_NAME="${DEFAULT_BOARD_NAME:-My Board}"
+DEFAULT_LISTS="${DEFAULT_LISTS:-To Do,Doing,On Hold tasks,tasks daily,Done,Daily-completed-tasks,Archive}"
 
 PRIMARY_IP="$(hostname -I 2>/dev/null | awk '{print $1}')"
 if [ -z "$PRIMARY_IP" ]; then
@@ -83,15 +91,27 @@ restart_services_on_failure() {
 trap restart_services_on_failure EXIT
 
 # ---------- base packages ----------
-if [ ! -f /etc/planka-install.base ] || [ "${FORCE_INSTALL:-0}" = "1" ]; then
+BASE_TOOLS_OK=1
+for tool in git curl rsync openssl python3 psql sudo patch gcc make tar; do
+  if ! command -v "$tool" >/dev/null 2>&1; then
+    BASE_TOOLS_OK=0
+    break
+  fi
+done
+
+if [ "${INSTALL_BASE_PACKAGES:-auto}" = "0" ]; then
+  echo "==> Base package install disabled (INSTALL_BASE_PACKAGES=0)"
+elif [ "$FRESH_INSTALL" != "1" ] && [ "$BASE_TOOLS_OK" = "1" ] && [ "${FORCE_INSTALL:-0}" != "1" ]; then
+  echo "==> Required base tools already present (skipping apt on existing install)"
+elif [ -f /etc/planka-install.base ] && [ "${FORCE_INSTALL:-0}" != "1" ]; then
+  echo "==> Base packages already installed (skipping apt)"
+else
   echo "==> Installing base packages"
   $SUDO apt-get update -y
   $SUDO apt-get install -y \
     git curl rsync postgresql postgresql-contrib build-essential patch \
     ca-certificates gnupg lsb-release openssl sudo python3 python3-venv python3-pip
   $SUDO touch /etc/planka-install.base
-else
-  echo "==> Base packages already installed (skipping apt)"
 fi
 
 echo "==> Ensuring Node.js 24 LTS"
@@ -207,11 +227,12 @@ fi
 psql_admin -d "$DB_NAME" -v ON_ERROR_STOP=1 -c "GRANT ALL PRIVILEGES ON DATABASE $DB_NAME TO $DB_USER;" >/dev/null
 psql_admin -d "$DB_NAME" -v ON_ERROR_STOP=1 -c "GRANT ALL ON SCHEMA public TO $DB_USER;" >/dev/null
 
-# Read-only user for Insights/Reports (create once; never rotate automatically
-# when config already has a stored password).
-RO_CONFIG_PASS=""
-if [ -f /etc/planka-insights/config.json ]; then
-  RO_CONFIG_PASS="$($SUDO python3 - <<'PY' 2>/dev/null || true
+# Read-only user for Insights/Reports (only when Insights source is present).
+RO_DB_PASS=""
+if [ "$INSTALL_INSIGHTS" = "1" ]; then
+  RO_CONFIG_PASS=""
+  if [ -f /etc/planka-insights/config.json ]; then
+    RO_CONFIG_PASS="$($SUDO python3 - <<'PY' 2>/dev/null || true
 import json
 try:
     print(json.load(open('/etc/planka-insights/config.json'))['database']['password'])
@@ -219,17 +240,20 @@ except Exception:
     pass
 PY
 )"
-fi
-if ! role_exists planka_ro; then
-  RO_DB_PASS="${RO_CONFIG_PASS:-$(openssl rand -hex 16)}"
-  RO_DB_PASS_SQL="$(sql_literal "$RO_DB_PASS")"
-  psql_admin -v ON_ERROR_STOP=1 -c "CREATE USER planka_ro WITH PASSWORD '$RO_DB_PASS_SQL' CONNECTION LIMIT 5;" >/dev/null
-elif [ -z "$RO_CONFIG_PASS" ] || [ "$RO_CONFIG_PASS" = "CHANGE_ME" ]; then
-  RO_DB_PASS="$(openssl rand -hex 16)"
-  RO_DB_PASS_SQL="$(sql_literal "$RO_DB_PASS")"
-  psql_admin -v ON_ERROR_STOP=1 -c "ALTER ROLE planka_ro WITH LOGIN PASSWORD '$RO_DB_PASS_SQL' CONNECTION LIMIT 5;" >/dev/null
+  fi
+  if ! role_exists planka_ro; then
+    RO_DB_PASS="${RO_CONFIG_PASS:-$(openssl rand -hex 16)}"
+    RO_DB_PASS_SQL="$(sql_literal "$RO_DB_PASS")"
+    psql_admin -v ON_ERROR_STOP=1 -c "CREATE USER planka_ro WITH PASSWORD '$RO_DB_PASS_SQL' CONNECTION LIMIT 5;" >/dev/null
+  elif [ -z "$RO_CONFIG_PASS" ] || [ "$RO_CONFIG_PASS" = "CHANGE_ME" ]; then
+    RO_DB_PASS="$(openssl rand -hex 16)"
+    RO_DB_PASS_SQL="$(sql_literal "$RO_DB_PASS")"
+    psql_admin -v ON_ERROR_STOP=1 -c "ALTER ROLE planka_ro WITH LOGIN PASSWORD '$RO_DB_PASS_SQL' CONNECTION LIMIT 5;" >/dev/null
+  else
+    RO_DB_PASS="$RO_CONFIG_PASS"
+  fi
 else
-  RO_DB_PASS="$RO_CONFIG_PASS"
+  echo "==> Skipping planka_ro role setup (Insights source not present)"
 fi
 
 # ---------- Planka app ----------
@@ -330,14 +354,21 @@ for f in planka-daily-digest.js planka-auto-archive.js planka-comment-notify.js 
   $SUDO chmod +x "/usr/local/bin/$f"
 done
 
-$SUDO cp "$AUTOMATION_DIR/planka-report.js" "$REPORTS_DIR/planka-report.js"
-$SUDO chmod +x "$REPORTS_DIR/planka-report.js"
-$SUDO cp "$AUTOMATION_DIR/planka-due-reminder.js" /opt/planka-due-reminders/planka-due-reminder.js
-$SUDO chmod +x /opt/planka-due-reminders/planka-due-reminder.js
-$SUDO cp "$AUTOMATION_DIR/planka-stale-reminder.js" /opt/planka-stale-reminders/planka-stale-reminder.js
-$SUDO chmod +x /opt/planka-stale-reminders/planka-stale-reminder.js
-$SUDO cp "$AUTOMATION_DIR/planka-calendar-feed.js" /opt/planka-calendar-feed/planka-calendar-feed.js
-$SUDO chmod +x /opt/planka-calendar-feed/planka-calendar-feed.js
+install_optional_script() {
+  local src="$1"
+  local dest="$2"
+  if [ -f "$src" ]; then
+    $SUDO cp "$src" "$dest"
+    $SUDO chmod +x "$dest"
+  else
+    echo "==> Optional script not present in repo, skipping: $(basename "$src")"
+  fi
+}
+
+install_optional_script "$AUTOMATION_DIR/planka-report.js" "$REPORTS_DIR/planka-report.js"
+install_optional_script "$AUTOMATION_DIR/planka-due-reminder.js" /opt/planka-due-reminders/planka-due-reminder.js
+install_optional_script "$AUTOMATION_DIR/planka-stale-reminder.js" /opt/planka-stale-reminders/planka-stale-reminder.js
+install_optional_script "$AUTOMATION_DIR/planka-calendar-feed.js" /opt/planka-calendar-feed/planka-calendar-feed.js
 
 # Config generation (only on first creation; existing configs are preserved)
 if [ "$INSTALL_INSIGHTS" = "1" ]; then
@@ -494,11 +525,6 @@ for state in /var/lib/planka-notify/state.json /var/lib/planka-due-reminders/sta
 done
 
 # ---------- Insights service ----------
-INSTALL_INSIGHTS=0
-if [ -d "$REPO_DIR/planka-insights" ]; then
-  INSTALL_INSIGHTS=1
-fi
-
 if [ "$INSTALL_INSIGHTS" = "1" ]; then
   echo "==> Installing/updating Insights chatbot"
   if $SUDO systemctl is-active --quiet planka-insights.service; then
@@ -551,6 +577,7 @@ else
   echo "==> Skipping Insights UI panel (Insights source not present)"
 fi
 
+if [ "$INSTALL_INSIGHTS" = "1" ]; then
 $SUDO python3 - <<'PY'
 import re
 
@@ -603,6 +630,9 @@ with open(p, 'w', encoding='utf-8') as fh:
     fh.write(s)
 PY
 $SUDO chown planka:planka "$PLANKA_DIR/views/index.ejs"
+else
+  echo "==> Skipping index.ejs Insights/theme patch (Insights source not present)"
+fi
 
 # ---------- Systemd units ----------
 echo "==> Installing systemd units/timers"
@@ -661,9 +691,14 @@ if [ "$ENABLE_TIMERS" = "1" ]; then
   echo "==> Enabling baseline automation timers"
   for t in \
     planka-daily-digest.timer planka-daily-digest-retry.timer \
-    planka-auto-archive.timer planka-backup.timer; do
+    planka-backup.timer; do
     $SUDO systemctl enable --now "$t"
   done
+  if [ "$ENABLE_AUTO_ARCHIVE" = "1" ]; then
+    $SUDO systemctl enable --now planka-auto-archive.timer
+  else
+    echo "==> planka-auto-archive.timer not enabled (ENABLE_AUTO_ARCHIVE=$ENABLE_AUTO_ARCHIVE)"
+  fi
   if [ "$ENABLE_SENSITIVE_TIMERS" = "1" ]; then
     echo "==> Enabling opt-in timers (daily-move, reminders, calendar feed)"
     for t in \
@@ -698,6 +733,6 @@ elif [ "$USER_COUNT" = "0" ]; then
 else
   echo "Admin      : existing accounts preserved"
 fi
-echo "Lists      : empty default lists ensured (no cards/tasks imported)"
+echo "Lists      : seed-default-board=$SEED_DEFAULT_LISTS (runs only when no board exists)"
 echo "Configs    : /etc/planka-insights/config.json, /etc/planka-notify/config.json, /etc/planka-due-reminders/config.json, /etc/planka-stale-reminders/config.json, /etc/planka-calendar-feed/config.json"
-echo "Timers     : baseline=$([ "$ENABLE_TIMERS" = "1" ] && echo enabled || echo not-enabled), opt-in=$([ "$ENABLE_TIMERS" = "1" ] && [ "$ENABLE_SENSITIVE_TIMERS" = "1" ] && echo enabled || echo not-enabled); comment-notify=$ENABLE_COMMENT_NOTIFY"
+echo "Timers     : baseline=$([ "$ENABLE_TIMERS" = "1" ] && echo enabled || echo not-enabled), auto-archive=$([ "$ENABLE_TIMERS" = "1" ] && [ "$ENABLE_AUTO_ARCHIVE" = "1" ] && echo enabled || echo not-enabled), opt-in=$([ "$ENABLE_TIMERS" = "1" ] && [ "$ENABLE_SENSITIVE_TIMERS" = "1" ] && echo enabled || echo not-enabled); comment-notify=$ENABLE_COMMENT_NOTIFY"

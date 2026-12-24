@@ -51,6 +51,9 @@ jobs:
       ENABLE_TIMERS: ${{ secrets.ENABLE_TIMERS }}
       ENABLE_SENSITIVE_TIMERS: ${{ secrets.ENABLE_SENSITIVE_TIMERS }}
       ENABLE_COMMENT_NOTIFY: ${{ secrets.ENABLE_COMMENT_NOTIFY }}
+      ENABLE_AUTO_ARCHIVE: ${{ secrets.ENABLE_AUTO_ARCHIVE }}
+      SEED_DEFAULT_LISTS: ${{ secrets.SEED_DEFAULT_LISTS }}
+      INSTALL_BASE_PACKAGES: ${{ secrets.INSTALL_BASE_PACKAGES }}
     steps:
       - name: Validate required secrets and inputs
         shell: bash
@@ -187,10 +190,21 @@ jobs:
             APP_DIR="$(ssh "${SSH_OPTS[@]}" "$DEPLOY_USER@$DEPLOY_HOST" 'printf "%s\n" "$HOME/plankaro"')"
           fi
 
-          ssh "${SSH_OPTS[@]}" "$DEPLOY_USER@$DEPLOY_HOST" bash -s -- "${RUN_DEPLOY_SCRIPT:-no}" "${APP_DIR:-__DEFAULT__}" <<'REMOTE'
+          ENV_ARGS=()
+          for v in BASE_URL TZ_NAME ENABLE_TIMERS ENABLE_SENSITIVE_TIMERS \
+            ENABLE_COMMENT_NOTIFY ENABLE_AUTO_ARCHIVE SEED_DEFAULT_LISTS \
+            INSTALL_BASE_PACKAGES; do
+            if [ -n "${!v:-}" ]; then
+              ENV_ARGS+=("$v=${!v}")
+            fi
+          done
+
+          ssh "${SSH_OPTS[@]}" "$DEPLOY_USER@$DEPLOY_HOST" bash -s -- \
+            "${RUN_DEPLOY_SCRIPT:-no}" "${APP_DIR:-__DEFAULT__}" "${ENV_ARGS[@]}" <<'REMOTE'
           set -euo pipefail
           RUN_DEPLOY_SCRIPT="${1:-no}"
           APP_DIR="${2:-__DEFAULT__}"
+          shift 2
           if [ "$APP_DIR" = "__DEFAULT__" ] || [ -z "$APP_DIR" ]; then
             echo "ERROR: deploy path is empty"
             exit 1
@@ -203,7 +217,7 @@ jobs:
               exit 1
             fi
             echo "==> Running install/update script"
-            sudo -E bash deploy/scripts/install-server.sh
+            sudo -E env "$@" bash deploy/scripts/install-server.sh
           else
             echo "==> Deploy script skipped (run_deploy_script=no). Code was synced on server, but install script was not run."
           fi
