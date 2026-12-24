@@ -408,7 +408,7 @@ ins_cfg_path = Path('/etc/planka-insights/config.json')
 if not ins_cfg_path.exists():
     cfg = json.loads((repo / 'planka-insights/config/config.example.json').read_text())
     cfg['port'] = int(cfg.get('port') or 8090)
-    cfg['bind'] = '0.0.0.0'
+    cfg['bind'] = '127.0.0.1'
     cfg['plankaUrl'] = 'http://127.0.0.1:1337'
     cfg['database'] = {
         'host': '127.0.0.1',
@@ -683,6 +683,11 @@ if [ "$INSTALL_INSIGHTS" = "1" ]; then
     $SUDO journalctl -u planka-insights.service -n 80 --no-pager || true
     exit 1
   fi
+  if ! curl -fsS http://127.0.0.1:1337/insights/health >/dev/null 2>&1; then
+    echo "ERROR: Insights same-origin proxy health check failed on 127.0.0.1:1337/insights/health"
+    $SUDO journalctl -u planka.service -n 80 --no-pager || true
+    exit 1
+  fi
 else
   echo "==> Insights health check skipped (not installed)"
 fi
@@ -723,7 +728,7 @@ fi
 # ---------- Summary ----------
 echo "==> Full install/update complete"
 echo "Planka URL : $PLANKA_BASE_URL"
-echo "Also direct: http://${PRIMARY_IP}:1337 (UI) / http://${PRIMARY_IP}:8090 (Insights/Reports API)"
+echo "Also direct: http://${PRIMARY_IP}:1337 (UI); Insights/Reports API is proxied same-origin at /insights/* (sidecar listens on 127.0.0.1:8090)"
 echo "Nginx      : skipped (production served via cloudflared/direct :1337)"
 echo "DB         : planka (owner planka, read-only planka_ro)"
 if [ "$ADMIN_CREATED" = "1" ]; then

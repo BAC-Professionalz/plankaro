@@ -9,6 +9,7 @@
  */
 
 const path = require('path');
+const http = require('http');
 const sails = require('sails');
 
 // Remove prefix from urlPath, assuming completely matches a subpath of
@@ -162,6 +163,117 @@ const protectedStaticDirServer = (prefix, getPathSegment) => async (req, res, ne
   }
 
   return serveStatic(prefix, getPathSegment, req, res);
+};
+
+// Same-origin proxy for the read-only Planka Insights sidecar. The static
+// panel assets under public/insights/ are still served directly by Sails;
+// only the API endpoints are forwarded to the loopback-only sidecar.
+const INSIGHTS_PROXY_HOST = process.env.INSIGHTS_PROXY_HOST || '127.0.0.1';
+const INSIGHTS_PROXY_PORT = Number(process.env.INSIGHTS_PROXY_PORT) || 8090;
+const INSIGHTS_PROXY_ROUTES = new Set([
+  '/insights/health',
+  '/insights/whoami',
+  '/insights/models',
+  '/insights/ask',
+  '/insights/report',
+  '/insights/questions',
+  '/insights/intent',
+]);
+
+const proxyInsightsRequest = (req, res, next) => {
+  const rawUrl = req.url || '/';
+  const queryIndex = rawUrl.indexOf('?');
+  const pathname = (queryIndex === -1 ? rawUrl : rawUrl.slice(0, queryIndex)).replace(/\/+$/, '');
+  const basePath = (sails.config.custom.baseUrlPath || '').replace(/\/+$/, '');
+  const normalizedPath =
+    basePath && pathname.startsWith(`${basePath}/`) ? pathname.slice(basePath.length) : pathname;
+
+  if (!INSIGHTS_PROXY_ROUTES.has(normalizedPath)) {
+    return next();
+  }
+
+  const method = req.method || 'GET';
+  if (!['GET', 'POST', 'OPTIONS'].includes(method)) {
+    return next();
+  }
+
+  const headers = {};
+  for (const name of ['authorization', 'cookie', 'accept', 'content-type', 'origin']) {
+    if (req.headers[name]) {
+      headers[name] = req.headers[name];
+    }
+  }
+
+  let payload = null;
+  if (method === 'POST') {
+    if (Buffer.isBuffer(req.body)) {
+      payload = req.body;
+    } else if (typeof req.body === 'string') {
+      payload = Buffer.from(req.body);
+    } else if (req.body !== undefined && req.body !== null) {
+      payload = Buffer.from(JSON.stringify(req.body));
+    } else {
+      payload = Buffer.alloc(0);
+    }
+    headers['content-type'] = headers['content-type'] || 'application/json';
+    headers['content-length'] = String(payload.length);
+  }
+
+  let upstreamPath = rawUrl;
+  if (
+    basePath &&
+    (rawUrl === basePath || rawUrl.startsWith(`${basePath}/`) || rawUrl.startsWith(`${basePath}?`))
+  ) {
+    upstreamPath = rawUrl.slice(basePath.length) || '/';
+  }
+
+  const upstream = http.request(
+    {
+      hostname: INSIGHTS_PROXY_HOST,
+      port: INSIGHTS_PROXY_PORT,
+      method,
+      path: upstreamPath,
+      headers,
+      timeout: 60000,
+    },
+    (upstreamRes) => {
+      const responseHeaders = {};
+      for (const name of [
+        'content-type',
+        'content-disposition',
+        'content-length',
+        'cache-control',
+        'x-content-type-options',
+      ]) {
+        if (upstreamRes.headers[name] !== undefined) {
+          responseHeaders[name] = upstreamRes.headers[name];
+        }
+      }
+      res.writeHead(upstreamRes.statusCode || 502, responseHeaders);
+      upstreamRes.pipe(res);
+    },
+  );
+
+  upstream.on('timeout', () => upstream.destroy(new Error('insights_timeout')));
+  upstream.on('error', () => {
+    if (res.headersSent) {
+      res.destroy();
+      return;
+    }
+    const body = JSON.stringify({ ok: false, error: 'insights_unavailable' });
+    res.writeHead(502, {
+      'content-type': 'application/json; charset=utf-8',
+      'content-length': Buffer.byteLength(body),
+      'cache-control': 'no-store',
+      'x-content-type-options': 'nosniff',
+    });
+    res.end(body);
+  });
+
+  if (payload) {
+    upstream.write(payload);
+  }
+  upstream.end();
 };
 
 module.exports.routes = {
@@ -329,6 +441,19 @@ module.exports.routes = {
 
   'GET r|^/attachments/(\\w+)/download/thumbnails/([\\w-]+).(\\w+)$|id,fileName,fileExtension': {
     action: 'file-attachments/download-thumbnail',
+    skipAssets: false,
+  },
+
+  'GET /insights/*': {
+    fn: proxyInsightsRequest,
+    skipAssets: true,
+  },
+  'POST /insights/*': {
+    fn: proxyInsightsRequest,
+    skipAssets: false,
+  },
+  'OPTIONS /insights/*': {
+    fn: proxyInsightsRequest,
     skipAssets: false,
   },
 

@@ -5,7 +5,8 @@
 (function () {
   'use strict';
 
-  const API = (window.PLANKA_INSIGHTS_URL || `${location.protocol}//${location.hostname}:8090`).replace(/\/+$/, '');
+  const BASE_PATH = (window.BASE_PATH || '').replace(/\/+$/, '');
+  const API = (window.PLANKA_INSIGHTS_URL || `${location.origin}${BASE_PATH}`).replace(/\/+$/, '');
   const LOG = (...args) => console.debug('[insights]', ...args);
   const MAX_CELL = 400;
   const MAX_ROWS = 60;

@@ -48,6 +48,9 @@ const SPEC_PATH_ENABLED = process.env.PI_SPEC_PATH === '1' || config.specPathEna
 const LISTEN_PORT = Number(process.env.PI_PORT) || config.port || 8090;
 const LISTEN_BIND = process.env.PI_BIND || config.bind || '127.0.0.1';
 const QUESTION_LOG = process.env.PI_QUESTION_LOG || config.questionLog || '/var/lib/planka-insights/asked_questions.log';
+const OPENCODE_CONFIGURED = Boolean(
+  config.ai && config.ai.providers && config.ai.providers.opencode && config.ai.providers.opencode.baseUrl,
+);
 
 function logAskedQuestion(question) {
   if (!question) return;
@@ -508,8 +511,8 @@ async function main() {
 
       if (route === '/insights/models' && req.method === 'GET') {
         const current = config.ai || {};
-        // curated list (Groq + configured). Keep small and safe.
-        const models = [
+        // Curated list: only expose providers configured on this installation.
+        const opencodeModels = [
           { id: 'opencode/deepseek-v4.1-flash-free', label: 'OpenCode · DeepSeek V4.1 Flash Free', provider: 'opencode' },
           { id: 'opencode/iceman-free', label: 'OpenCode · Iceman Free', provider: 'opencode' },
           { id: 'opencode/big-pickle', label: 'OpenCode · Big Pickle', provider: 'opencode' },
@@ -523,10 +526,17 @@ async function main() {
           { id: 'opencode/tinsel-alpha-free', label: 'OpenCode · Tinsel Alpha Free', provider: 'opencode' },
           { id: 'opencode/subq-savant-1.4-free', label: 'OpenCode · SubQ Savant 1.4 Free', provider: 'opencode' },
           { id: 'opencode/muse-ember-1.1-free', label: 'OpenCode · Muse Ember 1.1 Free', provider: 'opencode' },
+        ];
+        const groqModels = [
           { id: 'openai/gpt-oss-20b', label: 'Groq · gpt-oss-20b (fast)', provider: 'groq' },
           { id: 'openai/gpt-oss-120b', label: 'Groq · gpt-oss-120b (better)', provider: 'groq' },
           { id: 'llama-3.1-8b-instant', label: 'Groq · llama-3.1-8b-instant', provider: 'groq' },
           { id: 'llama-3.3-70b-versatile', label: 'Groq · llama-3.3-70b-versatile (if available)', provider: 'groq' },
+        ];
+        const provider = String(current.provider || '').toLowerCase();
+        const models = [
+          ...(OPENCODE_CONFIGURED ? opencodeModels : []),
+          ...(['groq', 'openai', 'openai-compatible', ''].includes(provider) ? groqModels : []),
         ];
         send(res, 200, { ok: true, provider: current.provider || null, current: current.model || null, models }, cors);
         return;
@@ -602,7 +612,9 @@ async function main() {
           'opencode/seaglass-alpha-free','opencode/tinsel-alpha-free','opencode/subq-savant-1.4-free',
           'opencode/muse-ember-1.1-free'
         ]);
-        const reqModel = (requestedModel && allowedModels.has(requestedModel)) ? requestedModel : ((config.ai && config.ai.model) || 'openai/gpt-oss-20b');
+        const reqModel = (requestedModel && allowedModels.has(requestedModel) && (!requestedModel.startsWith('opencode/') || OPENCODE_CONFIGURED))
+          ? requestedModel
+          : ((config.ai && config.ai.model) || 'openai/gpt-oss-20b');
         const reqAi = reqModel.startsWith('opencode/') ? (config.ai || {}) : { ...(config.ai||{}), model: reqModel };
         const CERTIFIED_REPORT_INTENTS = new Set([
           // demo-certified
@@ -706,7 +718,7 @@ async function main() {
         } else {
           // AUTO/EXPLORE: OpenCode model path (read-only DB via ro-sql wrapper) or AI-SQL-only Groq path.
           // REPORT: keep existing certified routing.
-          if (mode !== 'report' && reqModel.startsWith('opencode/') && !SPEC_PATH_ENABLED) {
+          if (mode !== 'report' && reqModel.startsWith('opencode/') && !SPEC_PATH_ENABLED && OPENCODE_CONFIGURED) {
             const hist = getHistory(user.id).slice(-4).map((h,i)=>`${i+1}. Q: ${h.q}\nA: ${h.summary||''}`).join('\n');
             const prompt = `You are Planka Insights Bot. Use ONLY this command for DB access: /opt/planka-insights/bin/ro-sql "<SQL>" . It is READ-ONLY (SELECT/WITH/EXPLAIN only). Never attempt writes. Never use any other tool.\nDatabase: Planka Postgres, schema analytics. Key views: v_cards, v_card_members, v_users, v_lists, v_boards, v_comments_effective, v_completion_events, v_events. v_tasks are checklist subtasks only (often unassigned). Card assignment/workload = v_card_members. Completed tasks/cards per person = v_completion_events joined to v_card_members/v_users, count distinct coalesce(card_id::text,card_ext_id), occurred_at >= '2026-11-30T18:30:00.000Z'. Use ILIKE '%name%' for names.\nConversation history:\n${hist || '(none)'}\n\nUser question: ${question}\n\nAnswer clearly and concisely with real data from DB. If ambiguous, ask a short clarification.`;
             const env = { ...process.env, HOME:'/home/sam' };
