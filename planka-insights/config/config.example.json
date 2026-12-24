@@ -1,0 +1,133 @@
+{
+  "port": 8090,
+  "bind": "127.0.0.1",
+  "plankaUrl": "http://127.0.0.1:1337",
+  "database": {
+    "host": "127.0.0.1",
+    "port": 5432,
+    "database": "planka",
+    "user": "planka_ro",
+    "password": "CHANGE_ME"
+  },
+  "ai": {
+    "enabled": false,
+    "provider": "groq",
+    "model": "openai/gpt-oss-20b",
+    "apiKeyFile": "/etc/planka-insights/groq.key",
+    "timeoutMs": 20000,
+    "fallbackModels": [
+      "openai/gpt-oss-120b"
+    ],
+    "maxRetries": 1,
+    "dailyLimit": 200
+  },
+  "corsOrigins": [
+    "http://localhost:1337",
+    "http://127.0.0.1:1337"
+  ],
+  "corsHosts": [
+    "localhost",
+    "127.0.0.1"
+  ],
+  "auditDir": "/var/log/planka-insights",
+  "questionLog": "/var/lib/planka-insights/asked_questions.log",
+  "maxRows": 500,
+  "cutoffTrelloToPlanka": "2026-12-01T00:00:00+05:30",
+  "specPath": {
+    "enabled": false,
+    "provider": "groq",
+    "model": "openai/gpt-oss-20b",
+    "fallbackModels": [
+      "openai/gpt-oss-120b"
+    ]
+  },
+  "completionSource": "v2",
+  "completionRules": {
+    "version": "2026-12-09",
+    "reportingFloorIst": "2026-12-01T00:00:00+05:30",
+    "reportingFloorUtc": "2026-11-30T18:30:00Z",
+    "boardLists": [
+      "tasks daily",
+      "To Do",
+      "Doing",
+      "On Hold tasks",
+      "Done",
+      "Daily-completed-tasks",
+      "Archive"
+    ],
+    "completedLists": [
+      "Done",
+      "Daily-completed-tasks"
+    ],
+    "archiveLists": [
+      "Archive"
+    ],
+    "agingSourceLists": [
+      "Done",
+      "Daily-completed-tasks"
+    ],
+    "agingDays": 7,
+    "nightlySourceList": "tasks daily",
+    "nightlyDestinationList": "Daily-completed-tasks",
+    "nightlyNormalTimeIst": "20:00:00+05:30",
+    "nightlyNormalTimeUtc": "14:30:00Z",
+    "nightlyRecognition": "PENDING_SCRIPT_SIGNATURE_BUILD_PART4_NO_TIME_WINDOW_HARDCODE",
+    "autoMoveWindowIst": "19:55-20:10",
+    "countAutoMoves": true,
+    "countUnattributedMoves": false,
+    "creditBasis": "assigned_members_full_credit",
+    "credit": {
+      "perMember": "full",
+      "split": false,
+      "oncePerPersonPerPeriod": true,
+      "oncePerCardInTotal": true,
+      "basis": "assigned_at_query_time"
+    },
+    "unassigned": {
+      "countInTotal": true,
+      "creditedTo": "nobody",
+      "label": "unassigned"
+    },
+    "exclude": {
+      "trash": true,
+      "internalArchiveList": true,
+      "deactivatedUsers": true,
+      "testAccountEmailLike": "%@local.invalid",
+      "beforeFloor": true
+    },
+    "sources": {
+      "manual": "manual",
+      "script": "script",
+      "createdInList": "created_in_list",
+      "unattributed": "unattributed"
+    },
+    "archivedNoCompletion": "archived_completion_date_unknown_not_counted",
+    "rulesDoc": "/opt/planka-insights/docs/business_rules.md",
+    "countUnexpected": false,
+    "classifications": {
+      "daily_task_processed_script": {
+        "match": "arrival in Daily-completed-tasks matching script signature (no action row, sub-millisecond time)",
+        "credited": true,
+        "category": "daily"
+      },
+      "project_task_completed_manual": {
+        "match": "human moveCard into Done (action row)",
+        "credited": true,
+        "category": "project"
+      },
+      "test_unexpected": {
+        "match": "human move into Daily-completed-tasks, or card created directly in Done or Daily-completed-tasks",
+        "credited": false,
+        "countedInTotal": false,
+        "configKey": "countUnexpected",
+        "default": false
+      },
+      "unattributed": {
+        "match": "no action row and does not match script signature",
+        "credited": false,
+        "configKey": "countUnattributedMoves",
+        "default": false
+      }
+    }
+  }
+}

@@ -6,10 +6,11 @@
 (function () {
   'use strict';
 
+  const BASE_PATH = (window.BASE_PATH || '').replace(/\/+$/, '');
   const API = (
     window.PLANKA_REPORTS_URL ||
     window.PLANKA_INSIGHTS_URL ||
-    `${location.protocol}//${location.hostname}:8090`
+    `${location.origin}${BASE_PATH}`
   ).replace(/\/+$/, '');
 
   console.info('[planka-reports] script loaded');

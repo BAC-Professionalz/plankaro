@@ -13,6 +13,14 @@ function readEnv(file) {
   } catch {}
   return out;
 }
+function readJson(file) { try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return {}; } }
+function databaseUrlFromInsightsConfig() {
+  const cfg = readJson('/etc/planka-insights/config.json');
+  const d = cfg.database || {};
+  if (!d.host || !d.database || !d.user || !d.password) return null;
+  const port = d.port || 5432;
+  return `postgresql://${encodeURIComponent(d.user)}:${encodeURIComponent(d.password)}@${d.host}:${port}/${encodeURIComponent(d.database)}`;
+}
 function csvEscape(v) {
   const s = String(v ?? '');
   if (/[",\n\r]/.test(s)) return '"' + s.replace(/"/g, '""') + '"';
@@ -164,7 +172,7 @@ if (!format) format = /\.pdf$/i.test(out) ? 'pdf' : 'csv';
 if (!['csv', 'pdf'].includes(format)) usage();
 
 const env = readEnv('/var/www/planka/.env');
-const DB = process.env.DATABASE_URL || env.DATABASE_URL;
+const DB = process.env.DATABASE_URL || env.DATABASE_URL || databaseUrlFromInsightsConfig();
 const tz = 'Asia/Kolkata';
 
 const REPORTS = {

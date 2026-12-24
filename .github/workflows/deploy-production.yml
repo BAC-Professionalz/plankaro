@@ -54,6 +54,8 @@ jobs:
       ENABLE_AUTO_ARCHIVE: ${{ secrets.ENABLE_AUTO_ARCHIVE }}
       SEED_DEFAULT_LISTS: ${{ secrets.SEED_DEFAULT_LISTS }}
       INSTALL_BASE_PACKAGES: ${{ secrets.INSTALL_BASE_PACKAGES }}
+      # Optional AI key for Insights (leave unset to keep AI disabled; keyword answers still work)
+      GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
     steps:
       - name: Validate required secrets and inputs
         shell: bash
@@ -193,7 +195,7 @@ jobs:
           ENV_ARGS=()
           for v in BASE_URL TZ_NAME ENABLE_TIMERS ENABLE_SENSITIVE_TIMERS \
             ENABLE_COMMENT_NOTIFY ENABLE_AUTO_ARCHIVE SEED_DEFAULT_LISTS \
-            INSTALL_BASE_PACKAGES; do
+            INSTALL_BASE_PACKAGES GROQ_API_KEY; do
             if [ -n "${!v:-}" ]; then
               ENV_ARGS+=("$v=${!v}")
             fi
@@ -232,7 +234,9 @@ jobs:
           echo "Planka UI: OK"
           if systemctl is-active --quiet planka-insights.service; then
             curl -fsS http://127.0.0.1:8090/insights/health >/dev/null
-            echo "Insights health: OK"
+            echo "Insights health (sidecar): OK"
+            curl -fsS http://127.0.0.1:1337/insights/health >/dev/null
+            echo "Insights health (same-origin proxy): OK"
           fi
           echo "==> Deploy finished"
           REMOTE

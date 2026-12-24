@@ -40,6 +40,8 @@ jobs:
             "deploy/systemd/planka-daily-digest.timer"
             "deploy/systemd/planka-daily-move.service"
             "deploy/systemd/planka-daily-move.timer"
+            "planka-insights/config/config.example.json"
+            "planka-insights/systemd/planka-insights.service"
           )
           missing=0
           for f in "${critical[@]}"; do
@@ -85,6 +87,78 @@ jobs:
                   json.load(f)
               print('json ok:', p)
           PY
+
+      - name: Insights config example sanity
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json
+          p = 'planka-insights/config/config.example.json'
+          with open(p) as f:
+              cfg = json.load(f)
+          required = ['port', 'bind', 'plankaUrl', 'database', 'ai', 'corsOrigins', 'corsHosts', 'auditDir', 'completionRules']
+          missing = [k for k in required if k not in cfg]
+          if missing:
+              print('::error::Insights config example missing keys:', ', '.join(missing))
+              raise SystemExit(1)
+          if cfg.get('bind') != '127.0.0.1':
+              print('::error::Insights config example bind must be 127.0.0.1 (loopback-only sidecar)')
+              raise SystemExit(1)
+          db = cfg.get('database') or {}
+          if db.get('password') != 'CHANGE_ME':
+              print('::error::Insights config example must use placeholder database password CHANGE_ME')
+              raise SystemExit(1)
+          ai = cfg.get('ai') or {}
+          if ai.get('enabled') is not False:
+              print('::error::Insights config example must keep AI disabled by default')
+              raise SystemExit(1)
+          if ai.get('apiKey') not in (None, ''):
+              print('::error::Insights config example must not contain an API key')
+              raise SystemExit(1)
+          if 'providers' in ai:
+              print('::error::Insights config example must not configure optional providers')
+              raise SystemExit(1)
+          print('insights config example ok')
+          PY
+
+      - name: Insights panel assets in sync
+        shell: bash
+        run: |
+          set -euo pipefail
+          for f in panel.js reports-button.js theme.css theme-toggle.js; do
+            if [ ! -f "planka-insights/panel/$f" ] || [ ! -f "planka-app/public/insights/$f" ]; then
+              echo "::error::Missing Insights panel asset: $f"
+              exit 1
+            fi
+            cmp -s "planka-insights/panel/$f" "planka-app/public/insights/$f" || {
+              echo "::error::Insights panel assets differ: planka-insights/panel/$f vs planka-app/public/insights/$f"
+              exit 1
+            }
+          done
+          echo "Insights panel assets in sync"
+
+      - name: Node syntax
+        shell: bash
+        run: |
+          set -euo pipefail
+          if ! command -v node >/dev/null 2>&1; then
+            echo "::error::node not available on runner"
+            exit 1
+          fi
+          for f in \
+            planka-app/config/routes.js \
+            planka-app/public/insights/panel.js \
+            planka-app/public/insights/reports-button.js \
+            planka-app/public/insights/theme-toggle.js \
+            planka-insights/app/bin/server.js \
+            deploy/scripts/planka-report.js \
+            deploy/scripts/planka-due-reminder.js \
+            deploy/scripts/planka-stale-reminder.js \
+            deploy/scripts/planka-calendar-feed.js; do
+            echo "node --check $f"
+            node --check "$f"
+          done
 
       - name: Workflow YAML sanity
         shell: bash
