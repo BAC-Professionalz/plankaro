@@ -59,7 +59,6 @@ ENABLE_STALE_REMINDER="${ENABLE_STALE_REMINDER:-0}"
 # reminders, calendar feed). Off by default so existing environments are never
 # changed without explicit approval.
 ENABLE_SENSITIVE_TIMERS="${ENABLE_SENSITIVE_TIMERS:-0}"
-ENABLE_COMMENT_NOTIFY="${ENABLE_COMMENT_NOTIFY:-0}"
 # Default: seed empty board only on fresh installs, never on existing servers.
 SEED_DEFAULT_LISTS="${SEED_DEFAULT_LISTS:-$FRESH_INSTALL}"
 DEFAULT_PROJECT_NAME="${DEFAULT_PROJECT_NAME:-Planka}"
@@ -351,7 +350,7 @@ for f in "$REPO_DIR"/deploy/scripts/*.js "$REPO_DIR"/deploy/scripts/*.sh; do
 done
 $SUDO chmod +x "$AUTOMATION_DIR"/*.sh "$AUTOMATION_DIR"/*.js 2>/dev/null || true
 
-for f in planka-daily-digest.js planka-auto-archive.js planka-comment-notify.js planka-comment-watcher.sh planka-backup.sh; do
+for f in planka-daily-digest.js planka-auto-archive.js planka-backup.sh; do
   $SUDO cp "$AUTOMATION_DIR/$f" "/usr/local/bin/$f"
   $SUDO chmod +x "/usr/local/bin/$f"
 done
@@ -589,7 +588,6 @@ keys = [
     'EMAIL_ENABLED_DAILY_DIGEST',
     'EMAIL_ENABLED_STALE_REMINDER',
     'EMAIL_ENABLED_DUE_REMINDER',
-    'EMAIL_ENABLED_COMMENT_NOTIFY',
 ]
 p = Path('/etc/planka-notify/email-flags.env')
 p.parent.mkdir(parents=True, exist_ok=True)
@@ -720,6 +718,11 @@ fi
 echo "==> Installing systemd units/timers"
 $SUDO cp "$REPO_DIR"/deploy/systemd/planka-*.service /etc/systemd/system/
 $SUDO cp "$REPO_DIR"/deploy/systemd/planka-*.timer /etc/systemd/system/
+# Retire legacy comment-notify watcher (feature removed).
+$SUDO systemctl disable --now planka-comment-notify.service 2>/dev/null || true
+$SUDO rm -f /etc/systemd/system/planka-comment-notify.service \
+  /usr/local/bin/planka-comment-notify.js /usr/local/bin/planka-comment-watcher.sh \
+  "$AUTOMATION_DIR/planka-comment-notify.js" "$AUTOMATION_DIR/planka-comment-watcher.sh"
 $SUDO systemctl daemon-reload
 
 # ---------- Nginx ----------
@@ -848,12 +851,6 @@ else
   echo "==> Timers installed but not enabled (ENABLE_TIMERS=$ENABLE_TIMERS)"
 fi
 
-if [ "$ENABLE_COMMENT_NOTIFY" = "1" ]; then
-  $SUDO systemctl enable --now planka-comment-notify.service
-else
-  $SUDO systemctl disable --now planka-comment-notify.service 2>/dev/null || true
-fi
-
 # ---------- Summary ----------
 echo "==> Full install/update complete"
 echo "Planka URL : $PLANKA_BASE_URL"
@@ -869,4 +866,4 @@ else
 fi
 echo "Lists      : seed-default-board=$SEED_DEFAULT_LISTS (runs only when no board exists)"
 echo "Configs    : /etc/planka-insights/config.json, /etc/planka-notify/config.json, /etc/planka-due-reminders/config.json, /etc/planka-stale-reminders/config.json, /etc/planka-calendar-feed/config.json"
-echo "Timers     : baseline=$([ "$ENABLE_TIMERS" = "1" ] && echo enabled || echo not-enabled), auto-archive=$([ "$ENABLE_TIMERS" = "1" ] && [ "$ENABLE_AUTO_ARCHIVE" = "1" ] && echo enabled || echo not-enabled), stale-reminder=$([ "$ENABLE_TIMERS" = "1" ] && { [ "$ENABLE_SENSITIVE_TIMERS" = "1" ] || [ "$ENABLE_STALE_REMINDER" = "1" ]; } && echo enabled || echo not-enabled), opt-in=$([ "$ENABLE_TIMERS" = "1" ] && [ "$ENABLE_SENSITIVE_TIMERS" = "1" ] && echo enabled || echo not-enabled); comment-notify=$ENABLE_COMMENT_NOTIFY"
+echo "Timers     : baseline=$([ "$ENABLE_TIMERS" = "1" ] && echo enabled || echo not-enabled), auto-archive=$([ "$ENABLE_TIMERS" = "1" ] && [ "$ENABLE_AUTO_ARCHIVE" = "1" ] && echo enabled || echo not-enabled), stale-reminder=$([ "$ENABLE_TIMERS" = "1" ] && { [ "$ENABLE_SENSITIVE_TIMERS" = "1" ] || [ "$ENABLE_STALE_REMINDER" = "1" ]; } && echo enabled || echo not-enabled), opt-in=$([ "$ENABLE_TIMERS" = "1" ] && [ "$ENABLE_SENSITIVE_TIMERS" = "1" ] && echo enabled || echo not-enabled)"
