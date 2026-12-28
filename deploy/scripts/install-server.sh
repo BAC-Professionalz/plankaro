@@ -53,6 +53,8 @@ fi
 ENABLE_TIMERS="${ENABLE_TIMERS:-1}"
 # Auto-archive mutates card state; opt-in only (never enabled silently on update).
 ENABLE_AUTO_ARCHIVE="${ENABLE_AUTO_ARCHIVE:-0}"
+# Enable only stale-reminder timer (without enabling other sensitive timers).
+ENABLE_STALE_REMINDER="${ENABLE_STALE_REMINDER:-0}"
 # Opt-in data-mutating / notification-heavy timers (daily-move, due/stale
 # reminders, calendar feed). Off by default so existing environments are never
 # changed without explicit approval.
@@ -714,6 +716,12 @@ if [ "$ENABLE_TIMERS" = "1" ]; then
     $SUDO systemctl start planka-calendar-feed.service || true
   else
     echo "==> Opt-in timers installed but not enabled (ENABLE_SENSITIVE_TIMERS=$ENABLE_SENSITIVE_TIMERS)"
+    if [ "$ENABLE_STALE_REMINDER" = "1" ]; then
+      echo "==> Enabling stale-reminder timer only (ENABLE_STALE_REMINDER=$ENABLE_STALE_REMINDER)"
+      $SUDO systemctl enable --now planka-stale-reminder.timer
+    else
+      echo "==> planka-stale-reminder.timer not enabled (ENABLE_STALE_REMINDER=$ENABLE_STALE_REMINDER)"
+    fi
   fi
 else
   echo "==> Timers installed but not enabled (ENABLE_TIMERS=$ENABLE_TIMERS)"
@@ -740,4 +748,4 @@ else
 fi
 echo "Lists      : seed-default-board=$SEED_DEFAULT_LISTS (runs only when no board exists)"
 echo "Configs    : /etc/planka-insights/config.json, /etc/planka-notify/config.json, /etc/planka-due-reminders/config.json, /etc/planka-stale-reminders/config.json, /etc/planka-calendar-feed/config.json"
-echo "Timers     : baseline=$([ "$ENABLE_TIMERS" = "1" ] && echo enabled || echo not-enabled), auto-archive=$([ "$ENABLE_TIMERS" = "1" ] && [ "$ENABLE_AUTO_ARCHIVE" = "1" ] && echo enabled || echo not-enabled), opt-in=$([ "$ENABLE_TIMERS" = "1" ] && [ "$ENABLE_SENSITIVE_TIMERS" = "1" ] && echo enabled || echo not-enabled); comment-notify=$ENABLE_COMMENT_NOTIFY"
+echo "Timers     : baseline=$([ "$ENABLE_TIMERS" = "1" ] && echo enabled || echo not-enabled), auto-archive=$([ "$ENABLE_TIMERS" = "1" ] && [ "$ENABLE_AUTO_ARCHIVE" = "1" ] && echo enabled || echo not-enabled), stale-reminder=$([ "$ENABLE_TIMERS" = "1" ] && { [ "$ENABLE_SENSITIVE_TIMERS" = "1" ] || [ "$ENABLE_STALE_REMINDER" = "1" ]; } && echo enabled || echo not-enabled), opt-in=$([ "$ENABLE_TIMERS" = "1" ] && [ "$ENABLE_SENSITIVE_TIMERS" = "1" ] && echo enabled || echo not-enabled); comment-notify=$ENABLE_COMMENT_NOTIFY"
