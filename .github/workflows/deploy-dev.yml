@@ -1,0 +1,120 @@
+name: Deploy Dev (Manual / Self-hosted)
+
+on:
+  workflow_dispatch:
+    inputs:
+      target_ref:
+        description: "Ref to deploy to dev VM (default dev)"
+        required: true
+        default: "dev"
+        type: string
+      run_backup:
+        description: "Run backup before deploy"
+        required: true
+        default: "yes"
+        type: choice
+        options: ["yes", "no"]
+      run_deploy_script:
+        description: "Run install-server.sh after sync (NO = sync only, YES = apply update)"
+        required: true
+        default: "yes"
+        type: choice
+        options: ["yes", "no"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: dev-deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Deploy to dev VM (self-hosted)
+    runs-on: [self-hosted, linux, x64, dev-planka]
+    timeout-minutes: 45
+    environment: development   # Configure required reviewers in GitHub Settings > Environments for manual approval
+    env:
+      TARGET_REF: ${{ inputs.target_ref }}
+      RUN_BACKUP: ${{ inputs.run_backup }}
+      RUN_DEPLOY_SCRIPT: ${{ inputs.run_deploy_script }}
+      DEPLOY_PATH: ${{ vars.DEV_DEPLOY_PATH || '/home/sam/plankaro' }}
+    steps:
+      - name: Show target
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "Target ref: ${TARGET_REF}"
+          echo "Deploy path: ${DEPLOY_PATH}"
+          echo "Runner: $(hostname) $(whoami)"
+
+      - name: Checkout selected ref
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ env.TARGET_REF }}
+          path: _deploy_src
+
+      - name: Backup before deploy (optional)
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ "${RUN_BACKUP:-yes}" = "yes" ]; then
+            if [ ! -x /usr/local/bin/planka-backup.sh ]; then
+              echo "ERROR: Backup requested but /usr/local/bin/planka-backup.sh is missing. Aborting."
+              exit 1
+            fi
+            echo "==> Running pre-deploy backup"
+            sudo /usr/local/bin/planka-backup.sh
+          else
+            echo "==> Backup skipped by operator input (not recommended)."
+          fi
+
+      - name: Sync code to dev deploy path
+        shell: bash
+        run: |
+          set -euo pipefail
+          APP_DIR="${DEPLOY_PATH:-/home/sam/plankaro}"
+          case "$APP_DIR" in
+            /|/var/www/planka|/var/www/planka/) echo "ERROR: refusing unsafe DEPLOY_PATH: $APP_DIR"; exit 1 ;;
+          esac
+          mkdir -p "$APP_DIR"
+          if ! command -v rsync >/dev/null 2>&1; then
+            echo "ERROR: rsync not found on dev VM"
+            exit 1
+          fi
+          echo "==> Syncing to $APP_DIR"
+          rsync -az --delete --exclude '.git/' --exclude 'DEPLOYED_COMMIT' "$GITHUB_WORKSPACE/_deploy_src/" "$APP_DIR/"
+          git -C "$GITHUB_WORKSPACE/_deploy_src" rev-parse HEAD > "$APP_DIR/DEPLOYED_COMMIT"
+          echo "==> Synced commit: $(cat "$APP_DIR/DEPLOYED_COMMIT")"
+
+      - name: Run deploy script and health checks
+        shell: bash
+        run: |
+          set -euo pipefail
+          APP_DIR="${DEPLOY_PATH:-/home/sam/plankaro}"
+          cd "$APP_DIR"
+          if [ "${RUN_DEPLOY_SCRIPT:-yes}" = "yes" ]; then
+            if [ ! -f deploy/scripts/install-server.sh ]; then
+              echo "ERROR: deploy/scripts/install-server.sh not found"
+              exit 1
+            fi
+            echo "==> Running install/update script (dev)"
+            sudo -E bash deploy/scripts/install-server.sh
+          else
+            echo "==> Deploy script skipped (run_deploy_script=no). Code synced only."
+          fi
+
+          echo "==> Health checks"
+          if ! systemctl is-active --quiet planka.service; then
+            echo "ERROR: planka.service is not active"
+            systemctl status planka.service --no-pager || true
+            exit 1
+          fi
+          curl -fsS http://127.0.0.1:1337/ >/dev/null
+          echo "Planka UI: OK"
+          if systemctl is-active --quiet planka-insights.service; then
+            curl -fsS http://127.0.0.1:8090/insights/health >/dev/null
+            echo "Insights health (sidecar): OK"
+            curl -fsS http://127.0.0.1:1337/insights/health >/dev/null || echo "Insights proxy check skipped/failed"
+          fi
+          echo "==> Dev deploy finished"
