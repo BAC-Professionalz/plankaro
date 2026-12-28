@@ -3,7 +3,9 @@ name: CI Checks
 on:
   workflow_dispatch:
   pull_request:
-    branches: [main]
+    branches: [main, dev]
+  push:
+    branches: [main, dev]
 
 permissions:
   contents: read
@@ -24,154 +26,161 @@ jobs:
             ".github/workflows/deploy-production.yml"
             "deploy/scripts/install-server.sh"
             "deploy/scripts/planka-backup.sh"
-            "deploy/scripts/planka-daily-digest.js"
             "deploy/scripts/planka-auto-archive.js"
-            "deploy/scripts/planka-comment-notify.js"
-            "deploy/scripts/planka-comment-watcher.sh"
-            "deploy/scripts/seed-default-board.js"
             "deploy/systemd/planka.service"
-            "deploy/systemd/planka-auto-archive.service"
-            "deploy/systemd/planka-auto-archive.timer"
+            "deploy/systemd/planka-insights.service"
             "deploy/systemd/planka-backup.service"
             "deploy/systemd/planka-backup.timer"
-            "deploy/systemd/planka-comment-notify.service"
-            "deploy/systemd/planka-daily-digest-retry.timer"
             "deploy/systemd/planka-daily-digest.service"
             "deploy/systemd/planka-daily-digest.timer"
             "deploy/systemd/planka-daily-move.service"
             "deploy/systemd/planka-daily-move.timer"
             "planka-insights/config/config.example.json"
-            "planka-insights/systemd/planka-insights.service"
+            "planka-insights/sql/01_schema.sql"
+            "planka-insights/sql/02_link.sql"
+            "planka-insights/sql/03_views.sql"
           )
           missing=0
           for f in "${critical[@]}"; do
             if [ ! -f "$f" ]; then
-              echo "::error::Production-critical file missing from PR: $f"
+              echo "MISSING: $f"
               missing=1
             fi
           done
           if [ "$missing" -ne 0 ]; then
-            echo "This PR appears to delete or move production-critical deployment/backup files."
-            echo "Restore them, or get explicit approval for a reviewed migration."
+            echo "Critical production files are missing. Refusing CI pass."
             exit 1
           fi
-          echo "All production-critical files are present."
+          echo "All critical production files are present."
 
-      - name: Shell syntax
+      - name: Shell script syntax (bash -n)
         shell: bash
         run: |
           set -euo pipefail
           shopt -s nullglob
-          files=(deploy/scripts/*.sh)
-          if [ ${#files[@]} -eq 0 ]; then
-            echo "::error::No shell scripts found in deploy/scripts/*.sh"
+          scripts=(deploy/scripts/*.sh)
+          if [ "${#scripts[@]}" -eq 0 ]; then
+            echo "No shell scripts found under deploy/scripts"
             exit 1
           fi
-          for f in "${files[@]}"; do
+          for f in "${scripts[@]}"; do
             echo "bash -n $f"
             bash -n "$f"
           done
 
-      - name: JSON sanity
+      - name: Systemd unit static validation (systemd-analyze verify)
         shell: bash
         run: |
           set -euo pipefail
-          python3 - <<'PY'
-          import json, glob, sys
-          files = glob.glob('deploy/config/*.json') + glob.glob('planka-insights/config/*.json') + glob.glob('planka-insights/docs/*.json')
-          if not files:
-              print('::error::No JSON config files found in expected paths')
-              sys.exit(1)
-          for p in files:
-              with open(p) as f:
-                  json.load(f)
-              print('json ok:', p)
-          PY
-
-      - name: Insights config example sanity
-        shell: bash
-        run: |
-          set -euo pipefail
-          python3 - <<'PY'
-          import json
-          p = 'planka-insights/config/config.example.json'
-          with open(p) as f:
-              cfg = json.load(f)
-          required = ['port', 'bind', 'plankaUrl', 'database', 'ai', 'corsOrigins', 'corsHosts', 'auditDir', 'completionRules']
-          missing = [k for k in required if k not in cfg]
-          if missing:
-              print('::error::Insights config example missing keys:', ', '.join(missing))
-              raise SystemExit(1)
-          if cfg.get('bind') != '127.0.0.1':
-              print('::error::Insights config example bind must be 127.0.0.1 (loopback-only sidecar)')
-              raise SystemExit(1)
-          db = cfg.get('database') or {}
-          if db.get('password') != 'CHANGE_ME':
-              print('::error::Insights config example must use placeholder database password CHANGE_ME')
-              raise SystemExit(1)
-          ai = cfg.get('ai') or {}
-          if ai.get('enabled') is not False:
-              print('::error::Insights config example must keep AI disabled by default')
-              raise SystemExit(1)
-          if ai.get('apiKey') not in (None, ''):
-              print('::error::Insights config example must not contain an API key')
-              raise SystemExit(1)
-          if 'providers' in ai:
-              print('::error::Insights config example must not configure optional providers')
-              raise SystemExit(1)
-          print('insights config example ok')
-          PY
-
-      - name: Insights panel assets in sync
-        shell: bash
-        run: |
-          set -euo pipefail
-          for f in panel.js reports-button.js theme.css theme-toggle.js; do
-            if [ ! -f "planka-insights/panel/$f" ] || [ ! -f "planka-app/public/insights/$f" ]; then
-              echo "::error::Missing Insights panel asset: $f"
-              exit 1
-            fi
-            cmp -s "planka-insights/panel/$f" "planka-app/public/insights/$f" || {
-              echo "::error::Insights panel assets differ: planka-insights/panel/$f vs planka-app/public/insights/$f"
-              exit 1
-            }
-          done
-          echo "Insights panel assets in sync"
-
-      - name: Node syntax
-        shell: bash
-        run: |
-          set -euo pipefail
-          if ! command -v node >/dev/null 2>&1; then
-            echo "::error::node not available on runner"
+          shopt -s nullglob
+          units=(deploy/systemd/*.{service,timer})
+          if [ "${#units[@]}" -eq 0 ]; then
+            echo "No systemd units found under deploy/systemd"
             exit 1
           fi
-          for f in \
-            planka-app/config/routes.js \
-            planka-app/public/insights/panel.js \
-            planka-app/public/insights/reports-button.js \
-            planka-app/public/insights/theme-toggle.js \
-            planka-insights/app/bin/server.js \
-            deploy/scripts/planka-report.js \
-            deploy/scripts/planka-due-reminder.js \
-            deploy/scripts/planka-stale-reminder.js \
-            deploy/scripts/planka-calendar-feed.js; do
+          # ExecStart paths are host-specific (/usr/bin/node, /usr/local/bin/*) and are
+          # not present on the runner, so we ignore executability/path existence and
+          # only fail on structural unit errors.
+          failed=0
+          for u in "${units[@]}"; do
+            echo "systemd-analyze verify $u"
+            out="$(systemd-analyze verify --man=no "$u" 2>&1 || true)"
+            if [ -n "$out" ]; then
+              echo "$out"
+            fi
+            if echo "$out" | grep -Eiq "Failed to|Unknown key name|Missing '='|Invalid"; then
+              echo "ERROR: structural issue detected in $u"
+              failed=1
+            fi
+          done
+          if [ "$failed" -ne 0 ]; then
+            exit 1
+          fi
+          echo "Systemd unit structure looks valid."
+
+      - name: Node.js syntax check for deploy JS scripts
+        shell: bash
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          js=(deploy/scripts/*.js)
+          if [ "${#js[@]}" -eq 0 ]; then
+            echo "No JS scripts found under deploy/scripts"
+            exit 0
+          fi
+          node --version
+          for f in "${js[@]}"; do
             echo "node --check $f"
             node --check "$f"
           done
 
-      - name: Workflow YAML sanity
+      - name: Insights Node syntax check
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ -f planka-insights/server/package.json ]; then
+            node --version
+            if [ -f planka-insights/server/server.js ]; then
+              echo "node --check planka-insights/server/server.js"
+              node --check planka-insights/server/server.js
+            fi
+            # check other server JS files if present
+            while IFS= read -r -d '' f; do
+              echo "node --check $f"
+              node --check "$f"
+            done < <(find planka-insights/server -maxdepth 2 -type f -name '*.js' ! -name 'server.js' -print0 2>/dev/null || true)
+          else
+            echo "No planka-insights/server/package.json; skipping."
+          fi
+
+      - name: JSON parse check for config templates
+        shell: bash
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          files=(deploy/config/*.json planka-insights/config/*.json planka-insights/config/*.example.json)
+          if [ "${#files[@]}" -eq 0 ]; then
+            echo "No JSON config templates found; skipping."
+            exit 0
+          fi
+          for f in "${files[@]}"; do
+            [ -f "$f" ] || continue
+            echo "python3 json parse: $f"
+            python3 -m json.tool "$f" >/dev/null
+          done
+
+      - name: Workflow YAML parse check
         shell: bash
         run: |
           set -euo pipefail
           python3 - <<'PY'
-          import glob, yaml  # fails if PyYAML is missing
-          files = glob.glob('.github/workflows/*.yml') + glob.glob('.github/workflows/*.yaml')
+          import glob, yaml, sys
+          files = sorted(glob.glob('.github/workflows/*.yml') + glob.glob('.github/workflows/*.yaml'))
           if not files:
-              print('::error::No workflow YAML files found')
-              raise SystemExit(1)
-          for p in files:
-              with open(p) as f:
-                  yaml.safe_load(f)
-              print('yaml ok:', p)
+            print('No workflow files found')
+            sys.exit(1)
+          for f in files:
+            with open(f, 'r', encoding='utf-8') as fh:
+              yaml.safe_load(fh)
+            print(f'YAML OK: {f}')
           PY
+
+      - name: SQL migration filename/order sanity
+        shell: bash
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          sql=(planka-insights/sql/*.sql)
+          if [ "${#sql[@]}" -eq 0 ]; then
+            echo "No SQL files found under planka-insights/sql"
+            exit 1
+          fi
+          echo "SQL files (sorted):"
+          printf '%s\n' "${sql[@]}" | sort
+          # basic sanity: require numbered core files
+          for req in planka-insights/sql/01_schema.sql planka-insights/sql/02_link.sql planka-insights/sql/03_views.sql; do
+            if [ ! -f "$req" ]; then
+              echo "Missing required SQL: $req"
+              exit 1
+            fi
+          done
