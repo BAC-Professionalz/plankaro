@@ -22,6 +22,8 @@ function fmtTime(d, tz) { try { return new Date(d).toLocaleTimeString('en-IN', {
 function fmtDay(d, tz) { try { return new Date(d).toLocaleDateString('en-IN', { timeZone: tz, weekday:'long', day:'2-digit', month:'short', year:'numeric' }); } catch { return ''; } }
 
 const env = readEnv('/var/www/planka/.env');
+const emailFlags = readEnv('/etc/planka-notify/email-flags.env');
+const EMAIL_ENABLED = /^(1|true|yes|on)$/i.test(String(emailFlags.EMAIL_ENABLED_DAILY_DIGEST || '').trim());
 const cfgPath = '/etc/planka-notify/config.json';
 const cfg = readJson(cfgPath);
 const smtp = cfg.smtp || {};
@@ -95,6 +97,10 @@ function actionText(a) {
 
 (async () => {
   if (!CFG.db) throw new Error('DATABASE_URL not found');
+  if (!EMAIL_ENABLED && !DRY) {
+    console.log('skip: email disabled (EMAIL_ENABLED_DAILY_DIGEST != 1)');
+    return;
+  }
   if (!smtp.host || !smtp.user || !smtp.pass) throw new Error('SMTP config missing');
   const state = readJson(CFG.stateFile);
   const now = Date.now();
