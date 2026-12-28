@@ -504,6 +504,43 @@ if not cal_path.exists():
     write_json(cal_path, cfg, 0o600)
 PY
 
+# Align Planka's same-origin Insights proxy host with the Insights bind address.
+# Default 127.0.0.1 works for loopback-bound installs; LAN-bound installs (bind
+# e.g. 192.168.2.86) need the explicit host or /insights/* returns 502.
+if [ "$INSTALL_INSIGHTS" = "1" ] && [ -f /etc/planka-insights/config.json ] && [ -f "$PLANKA_DIR/.env" ]; then
+  $SUDO python3 - "$PLANKA_DIR/.env" <<'PY'
+import json, re, sys
+env_path = sys.argv[1]
+bind = ''
+try:
+    cfg = json.load(open('/etc/planka-insights/config.json'))
+    raw = cfg.get('bind') or cfg.get('host') or ''
+    bind = str(raw).strip()
+except Exception:
+    bind = ''
+if bind in ('', '0.0.0.0', '::', '[::]'):
+    bind = '127.0.0.1'
+with open(env_path, 'r', encoding='utf-8') as fh:
+    lines = fh.read().splitlines()
+found = False
+new_lines = []
+for line in lines:
+    if re.match(r'^\s*INSIGHTS_PROXY_HOST=', line):
+        if not found:
+            new_lines.append(f'INSIGHTS_PROXY_HOST={bind}')
+            found = True
+        continue
+    new_lines.append(line)
+if not found and bind != '127.0.0.1':
+    new_lines.append(f'INSIGHTS_PROXY_HOST={bind}')
+if new_lines != lines:
+    with open(env_path, 'w', encoding='utf-8') as fh:
+        fh.write('\n'.join(new_lines) + '\n')
+PY
+  $SUDO chown planka:planka "$PLANKA_DIR/.env"
+  $SUDO chmod 600 "$PLANKA_DIR/.env"
+fi
+
 # Keys (never overwrite existing key files)
 if [ "$INSTALL_INSIGHTS" = "1" ]; then
   if [ ! -f /etc/planka-insights/groq.key ]; then
@@ -672,21 +709,62 @@ if [ "$INSTALL_INSIGHTS" = "1" ]; then
   $SUDO systemctl restart planka-insights.service
   INSIGHTS_RESTARTED=1
   INSIGHTS_READY=0
+  INSIGHTS_HEALTH_URLS="$(python3 - <<'PY'
+import json, subprocess
+host=''
+port=8090
+try:
+    d=json.load(open('/etc/planka-insights/config.json'))
+    h=d.get('bind') or d.get('host')
+    host=str(h).strip() if h is not None else ''
+    port=int(d.get('port') or port)
+except Exception:
+    pass
+candidates=[]
+if host and host not in ('0.0.0.0','::'):
+    candidates.append(host)
+for h in ('127.0.0.1','localhost'):
+    if h not in candidates:
+        candidates.append(h)
+try:
+    ip = subprocess.check_output(['hostname','-I'], text=True).strip().split()[0]
+    if ip and ip not in candidates:
+        candidates.append(ip)
+except Exception:
+    pass
+seen=set(); out=[]
+for h in candidates:
+    if h not in seen:
+        seen.add(h); out.append(f'http://{h}:{port}/insights/health')
+print(' '.join(out))
+PY
+)"
   for _ in $(seq 1 20); do
-    if curl -fsS http://127.0.0.1:8090/insights/health 2>/dev/null \
+    for INSIGHTS_HEALTH_URL in $INSIGHTS_HEALTH_URLS; do
+      if curl -fsS "$INSIGHTS_HEALTH_URL" 2>/dev/null \
+          | python3 -c 'import json,sys; d=json.load(sys.stdin); raise SystemExit(0 if d.get("ok") and d.get("database") == "up" else 1)' 2>/dev/null; then
+        INSIGHTS_READY=1
+        break 2
+      fi
+    done
+    sleep 1
+  done
+  if [ "$INSIGHTS_READY" != "1" ]; then
+    echo "ERROR: Insights health check failed on $INSIGHTS_HEALTH_URLS"
+    $SUDO journalctl -u planka-insights.service -n 80 --no-pager || true
+    exit 1
+  fi
+  INSIGHTS_PROXY_READY=0
+  for _ in $(seq 1 15); do
+    if curl -fsS http://127.0.0.1:1337/insights/health 2>/dev/null \
         | python3 -c 'import json,sys; d=json.load(sys.stdin); raise SystemExit(0 if d.get("ok") and d.get("database") == "up" else 1)' 2>/dev/null; then
-      INSIGHTS_READY=1
+      INSIGHTS_PROXY_READY=1
       break
     fi
     sleep 1
   done
-  if [ "$INSIGHTS_READY" != "1" ]; then
-    echo "ERROR: Insights health check failed on 127.0.0.1:8090"
-    $SUDO journalctl -u planka-insights.service -n 80 --no-pager || true
-    exit 1
-  fi
-  if ! curl -fsS http://127.0.0.1:1337/insights/health >/dev/null 2>&1; then
-    echo "ERROR: Insights same-origin proxy health check failed on 127.0.0.1:1337/insights/health"
+  if [ "$INSIGHTS_PROXY_READY" != "1" ]; then
+    echo "ERROR: Insights same-origin proxy health check failed on 127.0.0.1:1337/insights/health (check INSIGHTS_PROXY_HOST in $PLANKA_DIR/.env matches Insights bind)"
     $SUDO journalctl -u planka.service -n 80 --no-pager || true
     exit 1
   fi
