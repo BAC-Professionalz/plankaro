@@ -18,6 +18,7 @@ const DB = process.env.DATABASE_URL || env.DATABASE_URL;
 const DAYS = Number(process.env.ARCHIVE_DAYS || 7);
 const DRY = process.env.DRY_RUN === '1';
 const DAILY_MOVE = process.env.DAILY_MOVE === '1';
+const DAILY_MOVE_REQUIRED_LABEL = process.env.DAILY_MOVE_REQUIRED_LABEL || 'Completed';
 
 const ARCHIVE_NAMES = new Set(['archive', 'archived', 'archieve']);
 const AGING_SOURCES = ['done', 'daily-completed-tasks'];
