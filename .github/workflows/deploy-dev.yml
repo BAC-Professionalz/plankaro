@@ -104,7 +104,6 @@ jobs:
               EMAIL_ENABLED_DAILY_DIGEST=0 \
               EMAIL_ENABLED_STALE_REMINDER=0 \
               EMAIL_ENABLED_DUE_REMINDER=0 \
-              EMAIL_ENABLED_COMMENT_NOTIFY=0 \
               bash deploy/scripts/install-server.sh
           else
             echo "==> Deploy script skipped (run_deploy_script=no). Code synced only."
@@ -118,7 +117,6 @@ jobs:
             planka-due-reminder.timer planka-calendar-feed.timer; do
             sudo systemctl disable --now "$t" >/dev/null 2>&1 || true
           done
-          sudo systemctl disable --now planka-comment-notify.service >/dev/null 2>&1 || true
 
           echo "==> Health checks"
           if ! systemctl is-active --quiet planka.service; then
