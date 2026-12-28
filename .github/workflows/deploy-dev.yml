@@ -113,8 +113,49 @@ jobs:
           curl -fsS http://127.0.0.1:1337/ >/dev/null
           echo "Planka UI: OK"
           if systemctl is-active --quiet planka-insights.service; then
-            curl -fsS http://127.0.0.1:8090/insights/health >/dev/null
-            echo "Insights health (sidecar): OK"
-            curl -fsS http://127.0.0.1:1337/insights/health >/dev/null || echo "Insights proxy check skipped/failed"
+            INSIGHTS_URL=""
+            INSIGHTS_URLS="$(sudo python3 - <<'PY'
+          import json, subprocess
+          host=''
+          port=8090
+          try:
+              d=json.load(open('/etc/planka-insights/config.json'))
+              raw=d.get('bind') or d.get('host')
+              host=str(raw).strip() if raw is not None else ''
+              port=int(d.get('port') or port)
+          except Exception:
+              pass
+          candidates=[]
+          if host and host not in ('0.0.0.0','::'):
+              candidates.append(host)
+          for h in ('127.0.0.1','localhost'):
+              if h not in candidates:
+                  candidates.append(h)
+          try:
+              ip = subprocess.check_output(['hostname','-I'], text=True).strip().split()[0]
+              if ip and ip not in candidates:
+                  candidates.append(ip)
+          except Exception:
+              pass
+          seen=set(); out=[]
+          for h in candidates:
+              if h not in seen:
+                  seen.add(h); out.append(f'http://{h}:{port}/insights/health')
+          print(' '.join(out))
+          PY
+          )"
+            for url in $INSIGHTS_URLS; do
+              if curl -fsS "$url" >/dev/null 2>&1; then
+                INSIGHTS_URL="$url"
+                break
+              fi
+            done
+            if [ -z "$INSIGHTS_URL" ]; then
+              echo "ERROR: Insights sidecar health check failed on: $INSIGHTS_URLS"
+              exit 1
+            fi
+            echo "Insights health (sidecar): OK ($INSIGHTS_URL)"
+            curl -fsS http://127.0.0.1:1337/insights/health >/dev/null
+            echo "Insights same-origin proxy (1337/insights/health): OK"
           fi
           echo "==> Dev deploy finished"
