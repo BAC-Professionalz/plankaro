@@ -672,8 +672,23 @@ if [ "$INSTALL_INSIGHTS" = "1" ]; then
   $SUDO systemctl restart planka-insights.service
   INSIGHTS_RESTARTED=1
   INSIGHTS_READY=0
+  INSIGHTS_HEALTH_URL="$(python3 - <<'PY'
+import json
+host='127.0.0.1'
+port=8090
+try:
+    d=json.load(open('/etc/planka-insights/config.json'))
+    host=str(d.get('host') or host)
+    port=int(d.get('port') or port)
+except Exception:
+    pass
+if host in ('0.0.0.0','::',''):
+    host='127.0.0.1'
+print(f'http://{host}:{port}/insights/health')
+PY
+)"
   for _ in $(seq 1 20); do
-    if curl -fsS http://127.0.0.1:8090/insights/health 2>/dev/null \
+    if curl -fsS "$INSIGHTS_HEALTH_URL" 2>/dev/null \
         | python3 -c 'import json,sys; d=json.load(sys.stdin); raise SystemExit(0 if d.get("ok") and d.get("database") == "up" else 1)' 2>/dev/null; then
       INSIGHTS_READY=1
       break
@@ -681,7 +696,7 @@ if [ "$INSTALL_INSIGHTS" = "1" ]; then
     sleep 1
   done
   if [ "$INSIGHTS_READY" != "1" ]; then
-    echo "ERROR: Insights health check failed on 127.0.0.1:8090"
+    echo "ERROR: Insights health check failed on $INSIGHTS_HEALTH_URL"
     $SUDO journalctl -u planka-insights.service -n 80 --no-pager || true
     exit 1
   fi
