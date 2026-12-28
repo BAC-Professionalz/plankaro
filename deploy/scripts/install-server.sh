@@ -672,31 +672,48 @@ if [ "$INSTALL_INSIGHTS" = "1" ]; then
   $SUDO systemctl restart planka-insights.service
   INSIGHTS_RESTARTED=1
   INSIGHTS_READY=0
-  INSIGHTS_HEALTH_URL="$(python3 - <<'PY'
-import json
-host='127.0.0.1'
+  INSIGHTS_HEALTH_URLS="$(python3 - <<'PY'
+import json, subprocess
+host=''
 port=8090
 try:
     d=json.load(open('/etc/planka-insights/config.json'))
-    host=str(d.get('host') or host)
+    h=d.get('host')
+    host=str(h).strip() if h is not None else ''
     port=int(d.get('port') or port)
 except Exception:
     pass
-if host in ('0.0.0.0','::',''):
-    host='127.0.0.1'
-print(f'http://{host}:{port}/insights/health')
+candidates=[]
+if host and host not in ('0.0.0.0','::'):
+    candidates.append(host)
+for h in ('127.0.0.1','localhost'):
+    if h not in candidates:
+        candidates.append(h)
+try:
+    ip = subprocess.check_output(['hostname','-I'], text=True).strip().split()[0]
+    if ip and ip not in candidates:
+        candidates.append(ip)
+except Exception:
+    pass
+seen=set(); out=[]
+for h in candidates:
+    if h not in seen:
+        seen.add(h); out.append(f'http://{h}:{port}/insights/health')
+print(' '.join(out))
 PY
 )"
   for _ in $(seq 1 20); do
-    if curl -fsS "$INSIGHTS_HEALTH_URL" 2>/dev/null \
-        | python3 -c 'import json,sys; d=json.load(sys.stdin); raise SystemExit(0 if d.get("ok") and d.get("database") == "up" else 1)' 2>/dev/null; then
-      INSIGHTS_READY=1
-      break
-    fi
+    for INSIGHTS_HEALTH_URL in $INSIGHTS_HEALTH_URLS; do
+      if curl -fsS "$INSIGHTS_HEALTH_URL" 2>/dev/null \
+          | python3 -c 'import json,sys; d=json.load(sys.stdin); raise SystemExit(0 if d.get("ok") and d.get("database") == "up" else 1)' 2>/dev/null; then
+        INSIGHTS_READY=1
+        break 2
+      fi
+    done
     sleep 1
   done
   if [ "$INSIGHTS_READY" != "1" ]; then
-    echo "ERROR: Insights health check failed on $INSIGHTS_HEALTH_URL"
+    echo "ERROR: Insights health check failed on $INSIGHTS_HEALTH_URLS"
     $SUDO journalctl -u planka-insights.service -n 80 --no-pager || true
     exit 1
   fi
