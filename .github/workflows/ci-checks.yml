@@ -36,8 +36,8 @@ jobs:
             "deploy/systemd/planka-daily-move.service"
             "deploy/systemd/planka-daily-move.timer"
             "planka-insights/config/config.example.json"
-            "planka-insights/sql/01_analytics_schema.sql"
-            "planka-insights/sql/02_analytics_helpers.sql"
+            "planka-insights/sql/01_schema.sql"
+            "planka-insights/sql/02_link.sql"
             "planka-insights/sql/03_views.sql"
           )
           missing=0
