@@ -12,7 +12,9 @@ DROP VIEW IF EXISTS
   analytics.v_reconciliation,
   analytics.v_coverage,
   analytics.v_checklist_events,
+  analytics.v_comments_effective,
   analytics.v_comments,
+  analytics.v_trello_card_members,
   analytics.v_completion_events,
   analytics.v_events,
   analytics.v_card_members,
@@ -280,6 +282,54 @@ SELECT e.source,
        analytics.strip_import_note(e.body)              AS comment_text
 FROM analytics.v_events e
 WHERE e.event_type = 'comment' AND NOT e.is_excluded;
+
+-- --------------------------------------------- effective comments (all eras)
+-- Includes both Trello-imported and live Planka comments. Pre-floor history is
+-- kept for ticket lookups and marked via era_label; no reporting floor filter.
+CREATE OR REPLACE VIEW analytics.v_comments_effective AS
+SELECT c.comment_id,
+       c.occurred_at,
+       c.user_id,
+       c.username,
+       c.display_name,
+       c.board_id,
+       c.board_name,
+       c.card_id,
+       c.card_ext_id,
+       c.card_name,
+       c.comment_text,
+       CASE WHEN c.source = 'trello' THEN 'trello_comment' ELSE 'planka_comment' END AS source,
+       CASE WHEN c.occurred_at >= '2026-11-30 18:30:00+00'::timestamptz
+            THEN 'post-floor'
+            ELSE 'pre-floor (history)'
+       END AS era_label
+FROM analytics.v_comments c;
+
+-- ---------------------------------------- Trello-era card members (as at export)
+-- Reconstructs membership from Trello member actions: the latest add/remove
+-- action per card+member decides presence (add = member, remove = not a member).
+CREATE OR REPLACE VIEW analytics.v_trello_card_members AS
+WITH last_member_action AS (
+  SELECT DISTINCT ON (a.ext_card_id, a.ext_member_id)
+         a.ext_card_id,
+         a.ext_member_id,
+         a.action_type
+  FROM analytics.trello_action a
+  WHERE a.action_type IN ('addMemberToCard', 'removeMemberFromCard')
+    AND a.ext_card_id IS NOT NULL
+    AND a.ext_member_id IS NOT NULL
+  ORDER BY a.ext_card_id, a.ext_member_id, a.occurred_at DESC, a.ext_id DESC
+)
+SELECT la.ext_card_id,
+       la.ext_member_id,
+       tm.username,
+       COALESCE(tm.full_name, tm.username, la.ext_member_id) AS trello_name,
+       tm.planka_user_id,
+       u.name AS planka_name
+FROM last_member_action la
+LEFT JOIN analytics.trello_member tm ON tm.ext_id = la.ext_member_id
+LEFT JOIN public.user_account u ON u.id = tm.planka_user_id
+WHERE la.action_type = 'addMemberToCard';
 
 -- ---------------------------------------------------------------- checklists
 CREATE OR REPLACE VIEW analytics.v_tasks AS
