@@ -474,25 +474,42 @@ if not notify_path.exists():
     cfg['tz'] = env.get('TZ_NAME', 'Asia/Kolkata')
     write_json(notify_path, cfg, 0o600)
 
+# Read notify config (possibly just written) for recipient fallbacks.
+notify_cfg = {}
+try:
+    notify_cfg = json.loads(notify_path.read_text())
+except Exception:
+    pass
+notify_to = str(env.get('SMTP_TO') or (notify_cfg.get('smtp') or {}).get('to') or '').strip()
+
 # Due reminder config
 due_path = Path('/etc/planka-due-reminders/config.json')
 if not due_path.exists():
     cfg = json.loads((repo / 'deploy/config/planka-due-reminder.config.example.json').read_text())
     cfg['tz'] = env.get('TZ_NAME', 'Asia/Kolkata')
-    if env.get('SMTP_TO'):
-        cfg['to'] = env['SMTP_TO']
+    if notify_to:
+        cfg['to'] = notify_to
     write_json(due_path, cfg, 0o600)
 
-# Stale reminder config
+# Stale reminder config (create, or repair placeholder recipient only)
 stale_path = Path('/etc/planka-stale-reminders/config.json')
 if not stale_path.exists():
     cfg = json.loads((repo / 'deploy/config/planka-stale-reminder.config.example.json').read_text())
     cfg['tz'] = env.get('TZ_NAME', 'Asia/Kolkata')
-    if env.get('SMTP_TO'):
-        cfg['to'] = env['SMTP_TO']
+    if notify_to:
+        cfg['to'] = notify_to
     if env.get('STALE_LISTS'):
         cfg['lists'] = [x.strip() for x in env['STALE_LISTS'].split(',') if x.strip()]
     write_json(stale_path, cfg, 0o600)
+else:
+    try:
+        cfg = json.loads(stale_path.read_text())
+        cur_to = str(cfg.get('to') or '').strip().lower()
+        if notify_to and cur_to in ('', 'you@example.com'):
+            cfg['to'] = notify_to
+            write_json(stale_path, cfg, 0o600)
+    except Exception:
+        pass
 
 # Calendar feed config
 cal_path = Path('/etc/planka-calendar-feed/config.json')
@@ -556,6 +573,32 @@ if [ "$INSTALL_INSIGHTS" = "1" ]; then
 fi
 
 fi
+
+# Notification email send flags (per-environment safety switches).
+# Default is 0 (do not send); a deploy workflow must explicitly pass 1 for prod.
+$SUDO mkdir -p /etc/planka-notify
+$SUDO python3 - <<'PY'
+import os
+from pathlib import Path
+
+def on(name):
+    v = str(os.environ.get(name, '')).strip().lower()
+    return '1' if v in ('1', 'true', 'yes', 'on') else '0'
+
+keys = [
+    'EMAIL_ENABLED_DAILY_DIGEST',
+    'EMAIL_ENABLED_STALE_REMINDER',
+    'EMAIL_ENABLED_DUE_REMINDER',
+    'EMAIL_ENABLED_COMMENT_NOTIFY',
+]
+p = Path('/etc/planka-notify/email-flags.env')
+p.parent.mkdir(parents=True, exist_ok=True)
+p.write_text(''.join(f'{k}={on(k)}\n' for k in keys), encoding='utf-8')
+os.chmod(p, 0o600)
+PY
+$SUDO chmod 600 /etc/planka-notify/email-flags.env
+echo "==> Email send flags (/etc/planka-notify/email-flags.env):"
+$SUDO sed 's/^/    /' /etc/planka-notify/email-flags.env
 
 # State files needed by automation scripts
 for state in /var/lib/planka-notify/state.json /var/lib/planka-due-reminders/state.json /var/lib/planka-stale-reminders/state.json; do
