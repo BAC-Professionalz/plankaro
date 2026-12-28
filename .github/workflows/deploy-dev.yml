@@ -1,0 +1,240 @@
+name: Deploy Dev (On Dev Branch)
+
+on:
+  push:
+    branches: [dev]
+  workflow_dispatch:
+    inputs:
+      target_ref:
+        description: "Ref to deploy to dev VM (default dev)"
+        required: true
+        default: "dev"
+        type: string
+      run_backup:
+        description: "Run backup before deploy"
+        required: true
+        default: "yes"
+        type: choice
+        options: ["yes", "no"]
+      run_deploy_script:
+        description: "Run install-server.sh after sync (NO = sync only, YES = apply update)"
+        required: true
+        default: "yes"
+        type: choice
+        options: ["yes", "no"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: dev-deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Deploy to dev VM
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    environment: development   # Configure dev secrets/reviewers in GitHub Settings > Environments
+    env:
+      TARGET_REF: ${{ github.event_name == 'workflow_dispatch' && inputs.target_ref || github.ref_name }}
+      RUN_BACKUP: ${{ github.event_name == 'workflow_dispatch' && inputs.run_backup || 'yes' }}
+      RUN_DEPLOY_SCRIPT: ${{ github.event_name == 'workflow_dispatch' && inputs.run_deploy_script || 'yes' }}
+      DEPLOY_HOST: ${{ secrets.DEV_DEPLOY_HOST }}
+      DEPLOY_USER: ${{ secrets.DEV_DEPLOY_USER }}
+      DEPLOY_PORT: ${{ secrets.DEV_DEPLOY_PORT }}
+      DEPLOY_PATH: ${{ secrets.DEV_DEPLOY_PATH }}
+      DEPLOY_SSH_KEY: ${{ secrets.DEV_DEPLOY_SSH_KEY }}
+      DEPLOY_FINGERPRINT: ${{ secrets.DEV_DEPLOY_FINGERPRINT }}
+      BASE_URL: ${{ secrets.DEV_BASE_URL }}
+      TZ_NAME: ${{ secrets.DEV_TZ_NAME }}
+      ENABLE_TIMERS: ${{ secrets.DEV_ENABLE_TIMERS }}
+      ENABLE_SENSITIVE_TIMERS: ${{ secrets.DEV_ENABLE_SENSITIVE_TIMERS }}
+      ENABLE_COMMENT_NOTIFY: ${{ secrets.DEV_ENABLE_COMMENT_NOTIFY }}
+      ENABLE_AUTO_ARCHIVE: ${{ secrets.DEV_ENABLE_AUTO_ARCHIVE }}
+      SEED_DEFAULT_LISTS: ${{ secrets.DEV_SEED_DEFAULT_LISTS }}
+      INSTALL_BASE_PACKAGES: ${{ secrets.DEV_INSTALL_BASE_PACKAGES }}
+      GROQ_API_KEY: ${{ secrets.DEV_GROQ_API_KEY }}
+    steps:
+      - name: Validate required secrets and inputs
+        shell: bash
+        run: |
+          set -euo pipefail
+          missing=0
+          for v in DEPLOY_HOST DEPLOY_USER DEPLOY_SSH_KEY DEPLOY_FINGERPRINT; do
+            if [ -z "${!v:-}" ]; then
+              echo "::error::Missing required secret: $v"
+              missing=1
+            fi
+          done
+          if [ "$missing" -ne 0 ]; then
+            echo "Configure development environment secrets: DEV_DEPLOY_HOST, DEV_DEPLOY_USER, DEV_DEPLOY_SSH_KEY, DEV_DEPLOY_FINGERPRINT (and optional DEV_* vars)."
+            exit 1
+          fi
+
+      - name: Checkout selected ref
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ env.TARGET_REF }}
+
+      - name: Prepare SSH (key + host fingerprint verification)
+        shell: bash
+        run: |
+          set -euo pipefail
+          PORT="${DEPLOY_PORT:-22}"
+          SSH_DIR="$RUNNER_TEMP/deploy-ssh"
+          install -d -m 700 "$SSH_DIR"
+          printf '%s\n' "$DEPLOY_SSH_KEY" > "$SSH_DIR/deploy_key"
+          chmod 600 "$SSH_DIR/deploy_key"
+
+          ssh-keyscan -T 10 -t ed25519 -p "$PORT" "$DEPLOY_HOST" 2>/dev/null > "$SSH_DIR/known_hosts" || true
+          if [ ! -s "$SSH_DIR/known_hosts" ]; then
+            echo "::error::Could not fetch SSH host key from $DEPLOY_HOST:$PORT"
+            exit 1
+          fi
+
+          fps="$(ssh-keygen -lf "$SSH_DIR/known_hosts" | awk '{print $2}')"
+          if ! printf '%s\n' "$fps" | grep -Fxq "$DEPLOY_FINGERPRINT"; then
+            echo "::error::SSH host fingerprint does not match DEV_DEPLOY_FINGERPRINT"
+            printf 'Observed: %s\n' "$fps"
+            exit 1
+          fi
+          echo "SSH host fingerprint verified"
+
+      - name: Backup and pre-checks on server
+        shell: bash
+        run: |
+          set -euo pipefail
+          PORT="${DEPLOY_PORT:-22}"
+          SSH_DIR="$RUNNER_TEMP/deploy-ssh"
+          SSH_OPTS=(-i "$SSH_DIR/deploy_key" -p "$PORT"
+            -o UserKnownHostsFile="$SSH_DIR/known_hosts"
+            -o StrictHostKeyChecking=yes -o BatchMode=yes -o ConnectTimeout=15)
+
+          ssh "${SSH_OPTS[@]}" "$DEPLOY_USER@$DEPLOY_HOST" bash -s -- "${RUN_BACKUP:-yes}" "${DEPLOY_PATH:-__DEFAULT__}" <<'REMOTE'
+          set -euo pipefail
+          RUN_BACKUP="${1:-yes}"
+          APP_DIR="${2:-__DEFAULT__}"
+          if [ "$APP_DIR" = "__DEFAULT__" ] || [ -z "$APP_DIR" ]; then
+            APP_DIR="$HOME/plankaro"
+          fi
+          case "$APP_DIR" in
+            /|/var/www/planka|/var/www/planka/) echo "ERROR: refusing unsafe DEPLOY_PATH: $APP_DIR"; exit 1 ;;
+          esac
+          if [ "$RUN_BACKUP" = "yes" ]; then
+            if [ ! -x /usr/local/bin/planka-backup.sh ]; then
+              echo "ERROR: Backup requested but /usr/local/bin/planka-backup.sh is missing. Aborting."
+              exit 1
+            fi
+            echo "==> Running pre-deploy full backup"
+            sudo /usr/local/bin/planka-backup.sh
+          else
+            echo "==> Backup skipped by operator input (not recommended)."
+          fi
+          if [ ! -d "$APP_DIR" ]; then
+            echo "==> Creating $APP_DIR"
+            mkdir -p "$APP_DIR"
+          fi
+          if [ ! -w "$APP_DIR" ]; then
+            echo "ERROR: $APP_DIR is not writable by $(id -un)"
+            exit 1
+          fi
+          echo "==> Target: $(hostname), repo dir: $APP_DIR"
+          REMOTE
+
+      - name: Sync code to server
+        shell: bash
+        run: |
+          set -euo pipefail
+          PORT="${DEPLOY_PORT:-22}"
+          SSH_DIR="$RUNNER_TEMP/deploy-ssh"
+          SSH_BASE="-i $SSH_DIR/deploy_key -p $PORT -o UserKnownHostsFile=$SSH_DIR/known_hosts -o StrictHostKeyChecking=yes -o BatchMode=yes -o ConnectTimeout=15"
+          SSH_OPTS=(-i "$SSH_DIR/deploy_key" -p "$PORT"
+            -o UserKnownHostsFile="$SSH_DIR/known_hosts"
+            -o StrictHostKeyChecking=yes -o BatchMode=yes -o ConnectTimeout=15)
+
+          APP_DIR="${DEPLOY_PATH:-}"
+          if [ -z "$APP_DIR" ]; then
+            APP_DIR="$(ssh "${SSH_OPTS[@]}" "$DEPLOY_USER@$DEPLOY_HOST" 'printf "%s\n" "$HOME/plankaro"')"
+          fi
+          case "$APP_DIR" in
+            /|/var/www/planka|/var/www/planka/) echo "::error::Refusing unsafe DEPLOY_PATH: $APP_DIR"; exit 1 ;;
+          esac
+
+          if ! command -v rsync >/dev/null 2>&1; then
+            echo "::error::rsync not available on runner"
+            exit 1
+          fi
+
+          echo "==> Syncing commit $GITHUB_SHA to $DEPLOY_HOST:$APP_DIR"
+          rsync -az --delete --exclude '.git/' --exclude 'DEPLOYED_COMMIT' \
+            -e "ssh $SSH_BASE" \
+            "$GITHUB_WORKSPACE/" "$DEPLOY_USER@$DEPLOY_HOST:$APP_DIR/"
+
+          printf '%s\n' "$GITHUB_SHA" | ssh "${SSH_OPTS[@]}" "$DEPLOY_USER@$DEPLOY_HOST" \
+            "cat > '$APP_DIR/DEPLOYED_COMMIT'"
+          echo "==> Synced commit: $GITHUB_SHA"
+
+      - name: Deploy script and health checks
+        shell: bash
+        run: |
+          set -euo pipefail
+          PORT="${DEPLOY_PORT:-22}"
+          SSH_DIR="$RUNNER_TEMP/deploy-ssh"
+          SSH_OPTS=(-i "$SSH_DIR/deploy_key" -p "$PORT"
+            -o UserKnownHostsFile="$SSH_DIR/known_hosts"
+            -o StrictHostKeyChecking=yes -o BatchMode=yes -o ConnectTimeout=15)
+
+          APP_DIR="${DEPLOY_PATH:-}"
+          if [ -z "$APP_DIR" ]; then
+            APP_DIR="$(ssh "${SSH_OPTS[@]}" "$DEPLOY_USER@$DEPLOY_HOST" 'printf "%s\n" "$HOME/plankaro"')"
+          fi
+
+          ENV_ARGS=()
+          for v in BASE_URL TZ_NAME ENABLE_TIMERS ENABLE_SENSITIVE_TIMERS \
+            ENABLE_COMMENT_NOTIFY ENABLE_AUTO_ARCHIVE SEED_DEFAULT_LISTS \
+            INSTALL_BASE_PACKAGES GROQ_API_KEY; do
+            if [ -n "${!v:-}" ]; then
+              ENV_ARGS+=("$v=${!v}")
+            fi
+          done
+
+          ssh "${SSH_OPTS[@]}" "$DEPLOY_USER@$DEPLOY_HOST" bash -s -- \
+            "${RUN_DEPLOY_SCRIPT:-no}" "${APP_DIR:-__DEFAULT__}" "${ENV_ARGS[@]}" <<'REMOTE'
+          set -euo pipefail
+          RUN_DEPLOY_SCRIPT="${1:-no}"
+          APP_DIR="${2:-__DEFAULT__}"
+          shift 2
+          if [ "$APP_DIR" = "__DEFAULT__" ] || [ -z "$APP_DIR" ]; then
+            echo "ERROR: deploy path is empty"
+            exit 1
+          fi
+          cd "$APP_DIR"
+
+          if [ "$RUN_DEPLOY_SCRIPT" = "yes" ]; then
+            if [ ! -f deploy/scripts/install-server.sh ]; then
+              echo "ERROR: deploy/scripts/install-server.sh not found"
+              exit 1
+            fi
+            echo "==> Running install/update script"
+            sudo -E env "$@" bash deploy/scripts/install-server.sh
+          else
+            echo "==> Deploy script skipped (run_deploy_script=no). Code was synced on server, but install script was not run."
+          fi
+
+          echo "==> Health checks"
+          if ! systemctl is-active --quiet planka.service; then
+            echo "ERROR: planka.service is not active"
+            systemctl status planka.service --no-pager || true
+            exit 1
+          fi
+          curl -fsS http://127.0.0.1:1337/ >/dev/null
+          echo "Planka UI: OK"
+          if systemctl is-active --quiet planka-insights.service; then
+            curl -fsS http://127.0.0.1:8090/insights/health >/dev/null
+            echo "Insights health (sidecar): OK"
+            curl -fsS http://127.0.0.1:1337/insights/health >/dev/null
+            echo "Insights health (same-origin proxy): OK"
+          fi
+          echo "==> Deploy finished"
+          REMOTE
