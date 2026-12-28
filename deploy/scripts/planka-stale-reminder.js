@@ -21,6 +21,8 @@ function fmtDay(d, tz) { try { return new Date(d).toLocaleDateString('en-IN', { 
 function fmtDateTime(d, tz) { try { return new Date(d).toLocaleString('en-IN', { timeZone: tz, day:'2-digit', month:'short', year:'numeric', hour:'2-digit', minute:'2-digit' }); } catch { return ''; } }
 
 const env = readEnv('/var/www/planka/.env');
+const emailFlags = readEnv('/etc/planka-notify/email-flags.env');
+const EMAIL_ENABLED = /^(1|true|yes|on)$/i.test(String(emailFlags.EMAIL_ENABLED_STALE_REMINDER || '').trim());
 const baseCfg = readJson('/etc/planka-notify/config.json');
 const cfg = readJson('/etc/planka-stale-reminders/config.json');
 const smtp = baseCfg.smtp || {};
@@ -51,6 +53,10 @@ function cardBlock(it) {
 
 (async () => {
   if (!DB) throw new Error('DATABASE_URL not found');
+  if (!EMAIL_ENABLED && !DRY) {
+    console.log('skip: email disabled (EMAIL_ENABLED_STALE_REMINDER != 1)');
+    return;
+  }
   if (!smtp.host || !smtp.user || !smtp.pass) throw new Error('SMTP config missing in /etc/planka-notify/config.json');
   if (!to) throw new Error('Recipient missing (cfg.to)');
 

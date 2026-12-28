@@ -54,6 +54,11 @@ jobs:
       ENABLE_AUTO_ARCHIVE: ${{ secrets.ENABLE_AUTO_ARCHIVE }}
       SEED_DEFAULT_LISTS: ${{ secrets.SEED_DEFAULT_LISTS }}
       INSTALL_BASE_PACKAGES: ${{ secrets.INSTALL_BASE_PACKAGES }}
+      # Production email delivery switches (explicitly on)
+      EMAIL_ENABLED_DAILY_DIGEST: "1"
+      EMAIL_ENABLED_STALE_REMINDER: "1"
+      EMAIL_ENABLED_DUE_REMINDER: "1"
+      EMAIL_ENABLED_COMMENT_NOTIFY: "1"
       # Optional AI key for Insights (leave unset to keep AI disabled; keyword answers still work)
       GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
     steps:
@@ -195,7 +200,9 @@ jobs:
           ENV_ARGS=()
           for v in BASE_URL TZ_NAME ENABLE_TIMERS ENABLE_SENSITIVE_TIMERS \
             ENABLE_COMMENT_NOTIFY ENABLE_AUTO_ARCHIVE SEED_DEFAULT_LISTS \
-            INSTALL_BASE_PACKAGES GROQ_API_KEY; do
+            INSTALL_BASE_PACKAGES GROQ_API_KEY \
+            EMAIL_ENABLED_DAILY_DIGEST EMAIL_ENABLED_STALE_REMINDER \
+            EMAIL_ENABLED_DUE_REMINDER EMAIL_ENABLED_COMMENT_NOTIFY; do
             if [ -n "${!v:-}" ]; then
               ENV_ARGS+=("$v=${!v}")
             fi

@@ -34,6 +34,8 @@ function daysBetween(ymdA, ymdB) {
 }
 
 const env = readEnv('/var/www/planka/.env');
+const emailFlags = readEnv('/etc/planka-notify/email-flags.env');
+const EMAIL_ENABLED = /^(1|true|yes|on)$/i.test(String(emailFlags.EMAIL_ENABLED_DUE_REMINDER || '').trim());
 const baseCfg = readJson('/etc/planka-notify/config.json');
 const cfg = readJson('/etc/planka-due-reminders/config.json');
 const smtp = baseCfg.smtp || {};
@@ -76,6 +78,10 @@ function section(title, count, items, opts) {
 
 (async () => {
   if (!DB) throw new Error('DATABASE_URL not found');
+  if (!EMAIL_ENABLED && !DRY) {
+    console.log('skip: email disabled (EMAIL_ENABLED_DUE_REMINDER != 1)');
+    return;
+  }
   if (!smtp.host || !smtp.user || !smtp.pass) throw new Error('SMTP config missing in /etc/planka-notify/config.json');
   if (!to) throw new Error('Recipient missing (cfg.to)');
 

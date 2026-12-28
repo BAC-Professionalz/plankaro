@@ -11,6 +11,9 @@ function readEnv(file) {
 }
 function readJson(file){ try { return JSON.parse(fs.readFileSync(file,'utf8')); } catch { return {}; } }
 const env = readEnv('/var/www/planka/.env');
+const emailFlags = readEnv('/etc/planka-notify/email-flags.env');
+const EMAIL_ENABLED = /^(1|true|yes|on)$/i.test(String(emailFlags.EMAIL_ENABLED_COMMENT_NOTIFY || '').trim());
+const DRY = process.env.DRY_RUN === '1';
 const cfg = readJson('/etc/planka-notify/config.json');
 const smtp = cfg.smtp || {};
 const CFG = {
@@ -35,11 +38,19 @@ function getTransporter(){
   return transporter;
 }
 async function sendMail(subject, text){
+  if (DRY) {
+    console.log('DRY would send:', subject, '->', CFG.to);
+    return;
+  }
   await getTransporter().sendMail({ from: CFG.from, to: CFG.to, subject, text });
 }
 
 (async () => {
   if (!CFG.db) throw new Error('DATABASE_URL not found');
+  if (!EMAIL_ENABLED && !DRY) {
+    console.log('skip: email disabled (EMAIL_ENABLED_COMMENT_NOTIFY != 1)');
+    return;
+  }
   if (!smtp.host || !smtp.user || !smtp.pass) throw new Error('SMTP config missing in /etc/planka-notify/config.json');
   const state = loadState();
   const lastTs = Number(state.lastTs || (Date.now()-5*60*1000));
@@ -84,16 +95,20 @@ async function sendMail(subject, text){
     const subject = `[Planka] ${kind}: ${cardTitle}`.slice(0,180);
     const body = `Board: ${boardTitle}${listTitle}\nTask: ${cardTitle}\nBy: ${who}\nAt: ${when}\n\n${text}\n`;
     await sendMail(subject, body);
-    console.log('sent', String(cm.id), kind);
-    state.seen = state.seen || {};
-    state.seen[key] = true;
-    if (ts > maxTs) maxTs = ts;
+    if (!DRY) {
+      console.log('sent', String(cm.id), kind);
+      state.seen = state.seen || {};
+      state.seen[key] = true;
+      if (ts > maxTs) maxTs = ts;
+    }
   }
 
-  const keys = Object.keys(state.seen || {});
-  if (keys.length > 500) { const keep=keys.slice(-200); const next={}; keep.forEach(k=>next[k]=true); state.seen=next; }
-  state.lastTs = maxTs;
-  saveState(state);
+  if (!DRY) {
+    const keys = Object.keys(state.seen || {});
+    if (keys.length > 500) { const keep=keys.slice(-200); const next={}; keep.forEach(k=>next[k]=true); state.seen=next; }
+    state.lastTs = maxTs;
+    saveState(state);
+  }
   await c.end();
   console.log('ok', comments.length, 'checked');
 })().catch(e => { console.error(e && e.stack || e); process.exit(1); });
