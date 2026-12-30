@@ -141,13 +141,14 @@ function actionText(a) {
   const { rows: actions } = await c.query(`
     SELECT a.id, a.type, a.data, a.card_id, a.user_id, a.created_at,
            u.name AS user_name, u.username, u.email AS user_email,
-           card.name AS card_name, card.board_id,
-           b.name AS board_name, p.name AS project_name
+           card.name AS card_name, card.board_id, card.list_id,
+           b.name AS board_name, p.name AS project_name, l.name AS list_name
     FROM action a
     LEFT JOIN user_account u ON u.id = a.user_id
     LEFT JOIN card ON card.id = a.card_id
     LEFT JOIN board b ON b.id = COALESCE(a.board_id, card.board_id)
     LEFT JOIN project p ON p.id = b.project_id
+    LEFT JOIN list l ON l.id = card.list_id
     WHERE a.created_at > $1
       AND a.type <> 'commentCard'
     ORDER BY a.created_at ASC
@@ -170,7 +171,7 @@ function actionText(a) {
     const ts = new Date(cm.updated_at || cm.created_at).getTime();
     const isEdit = cm.updated_at && new Date(cm.updated_at).getTime() > new Date(cm.created_at).getTime() + 1000;
     getUser(cm).items.push({
-      kind: 'comment', ts, cardName: cm.card_name || 'Unknown card',
+      kind: 'comment', ts, cardId: cm.card_id, cardName: cm.card_name || 'Unknown card',
       project: cm.project_name || 'No project', board: cm.board_name || 'Unknown board',
       html: `<div style="margin:0 0 8px 0;padding:10px 12px;background:#f8fafc;border-left:4px solid #0ea5e9;border-radius:6px;">
         <div style="font-size:12px;color:#0369a1;font-weight:bold;">${isEdit ? 'COMMENT UPDATED' : 'COMMENT'} • ${esc(fmtTime(ts, CFG.tz))}</div>
@@ -180,7 +181,7 @@ function actionText(a) {
   for (const a of actions) {
     const ts = new Date(a.created_at).getTime();
     getUser(a).items.push({
-      kind: 'activity', ts, cardName: a.card_name || (a.data?.card?.name) || 'Card',
+      kind: 'activity', ts, cardId: a.card_id, cardName: a.card_name || (a.data?.card?.name) || 'Card',
       project: a.project_name || 'No project', board: a.board_name || 'Unknown board',
       html: `<div style="margin:0 0 8px 0;padding:10px 12px;background:#fff7ed;border-left:4px solid #f59e0b;border-radius:6px;">
         <div style="font-size:12px;color:#b45309;font-weight:bold;">ACTIVITY • ${esc(fmtTime(ts, CFG.tz))}</div>
@@ -193,7 +194,41 @@ function actionText(a) {
   const totalComments = comments.length;
   const totalActivities = actions.length;
   const activeUsers = users.length;
-  const tasksTouched = new Set([...comments.map(c=>String(c.card_id)), ...actions.map(a=>String(a.card_id||''))].filter(Boolean)).size;
+  const touchedCardIds = [...new Set([...comments.map(c=>String(c.card_id||'')), ...actions.map(a=>String(a.card_id||''))].filter(Boolean))];
+  const tasksTouched = touchedCardIds.length;
+
+  // Status rule: Completed ONLY when card has "Completed" label (case-insensitive).
+  // Otherwise show current list name as "Not completed".
+  const cardStatusById = new Map();
+  if (touchedCardIds.length > 0) {
+    const { rows: labelRows } = await c.query(`
+      SELECT cl.card_id::text AS card_id, lb.name AS label_name
+      FROM card_label cl
+      JOIN label lb ON lb.id = cl.label_id
+      WHERE cl.card_id = ANY($1::bigint[])
+    `, [touchedCardIds]);
+    const completedById = new Set();
+    for (const r of labelRows) {
+      if (String(r.label_name || '').trim().toLowerCase() === 'completed') completedById.add(String(r.card_id));
+    }
+    const { rows: listRows } = await c.query(`
+      SELECT card.id::text AS card_id, l.name AS list_name
+      FROM card
+      LEFT JOIN list l ON l.id = card.list_id
+      WHERE card.id = ANY($1::bigint[])
+    `, [touchedCardIds]);
+    const listById = new Map(listRows.map(r => [String(r.card_id), r.list_name || 'Unknown list']));
+    for (const id of touchedCardIds) {
+      const isCompleted = completedById.has(String(id));
+      const listName = listById.get(String(id)) || 'Unknown list';
+      cardStatusById.set(String(id), {
+        isCompleted,
+        listName,
+        label: isCompleted ? 'Completed' : `${listName} (Not completed)`,
+      });
+    }
+  }
+
   const sinceStr = fmtDate(since, CFG.tz);
   const nowStr = fmtDate(now, CFG.tz);
   const dayStr = fmtDay(now, CFG.tz);
@@ -206,11 +241,19 @@ function actionText(a) {
       if (!byCard.has(key)) byCard.set(key, { ...it, items: [] });
       byCard.get(key).items.push(it);
     }
-    const cardsHtml = Array.from(byCard.values()).map(g => `
+    const cardsHtml = Array.from(byCard.values()).map(g => {
+      const st = cardStatusById.get(String(g.cardId || ''));
+      const statusHtml = st
+        ? (st.isCompleted
+          ? `<span style="display:inline-block;margin-left:10px;background:#ecfdf5;color:#166534;border:1px solid #86efac;font-size:12px;padding:3px 10px;border-radius:999px;font-weight:bold;">✅ Status: Completed</span>`
+          : `<span style="display:inline-block;margin-left:10px;background:#fff7ed;color:#c2410c;border:1px solid #fed7aa;font-size:12px;padding:3px 10px;border-radius:999px;font-weight:bold;">⏳ Status: ${esc(st.label)}</span>`)
+        : '';
+      return `
       <div style="margin-bottom:16px;">
-        <div style="font-size:14px;color:#475569;margin-bottom:8px;"><strong style="color:#0f172a;">${esc(g.project)} / ${esc(g.board)}</strong> &nbsp;›&nbsp; <span style="color:#2563eb;font-weight:bold;">${esc(g.cardName)}</span></div>
+        <div style="font-size:14px;color:#475569;margin-bottom:8px;"><strong style="color:#0f172a;">${esc(g.project)} / ${esc(g.board)}</strong> &nbsp;›&nbsp; <span style="color:#2563eb;font-weight:bold;">${esc(g.cardName)}</span>${statusHtml}</div>
         ${g.items.map(i=>i.html).join('\n')}
-      </div>`).join('');
+      </div>`;
+    }).join('');
     return `<div style="margin-bottom:24px;border:1px solid #e5e7eb;border-radius:12px;overflow:hidden;">
       <div style="background:#f8fafc;padding:14px 18px;border-bottom:1px solid #e5e7eb;">
         <span style="display:inline-block;background:${color};color:#fff;font-size:12px;padding:4px 10px;border-radius:999px;font-weight:bold;margin-right:8px;">User</span>
@@ -237,7 +280,10 @@ function actionText(a) {
         <div style="flex:1;min-width:140px;background:#fff7ed;border:1px solid #fed7aa;border-radius:10px;padding:14px;"><div style="font-size:12px;color:#c2410c;font-weight:bold;text-transform:uppercase;">Tasks Touched</div><div style="font-size:28px;font-weight:bold;color:#7c2d12;">${tasksTouched}</div></div>
       </div>
       ${userBlocks}
-      <div style="background:#f8fafc;border:1px dashed #cbd5e1;border-radius:10px;padding:14px 16px;color:#475569;font-size:13px;"><strong style="color:#0f172a;">Digest window:</strong> Only updates since last sent digest are included.</div>
+      <div style="background:#f8fafc;border:1px dashed #cbd5e1;border-radius:10px;padding:14px 16px;color:#475569;font-size:13px;">
+        <div><strong style="color:#0f172a;">Digest window:</strong> Only updates since last sent digest are included.</div>
+        <div style="margin-top:6px;"><strong style="color:#0f172a;">Status rule:</strong> Only tasks with the <strong>Completed</strong> label are counted as Completed. Tasks without that label show their current list status as Not completed.</div>
+      </div>
     </div>
   </div>
 </body></html>`;
