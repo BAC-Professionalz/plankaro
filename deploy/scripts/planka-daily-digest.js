@@ -161,40 +161,81 @@ function actionText(a) {
     return;
   }
 
+  const touchedCardIds = [...new Set([...comments.map(c=>String(c.card_id||'')), ...actions.map(a=>String(a.card_id||''))].filter(Boolean))];
+
   const byUser = new Map();
-  function getUser(u) {
-    const id = u.user_id || 'unknown';
-    if (!byUser.has(id)) byUser.set(id, { id, name: u.user_name || u.username || u.user_email || 'Unknown user', email: u.user_email || '', items: [] });
+  function getBucket(key, name, email, isUnassigned) {
+    const id = key || 'unassigned';
+    if (!byUser.has(id)) byUser.set(id, { id, name: name || 'Unknown user', email: email || '', isUnassigned: !!isUnassigned, items: [] });
     return byUser.get(id);
   }
+
+  // Grouping rule: show updates under card assignee(s), not creator/actor.
+  // If multiple assignees, duplicate the item under each assignee.
+  // If no assignee, show under "Unassigned".
+  const assigneesByCardId = new Map();
+  if (touchedCardIds.length > 0) {
+    const { rows: memberRows } = await c.query(`
+      SELECT cm.card_id::text AS card_id,
+             u.id::text AS user_id,
+             u.name AS user_name,
+             u.username,
+             u.email AS user_email
+      FROM card_membership cm
+      JOIN user_account u ON u.id = cm.user_id
+      WHERE cm.card_id = ANY($1::bigint[])
+      ORDER BY u.name NULLS LAST, u.username NULLS LAST
+    `, [touchedCardIds]);
+    for (const m of memberRows) {
+      const cid = String(m.card_id);
+      if (!assigneesByCardId.has(cid)) assigneesByCardId.set(cid, []);
+      assigneesByCardId.get(cid).push({
+        id: String(m.user_id),
+        name: m.user_name || m.username || m.user_email || 'Unknown user',
+        email: m.user_email || '',
+      });
+    }
+  }
+  function bucketsForCard(cardId) {
+    const assignees = assigneesByCardId.get(String(cardId || '')) || [];
+    if (assignees.length === 0) return [getBucket('unassigned', 'Unassigned', '', true)];
+    return assignees.map(a => getBucket(a.id, a.name, a.email, false));
+  }
+  function actorName(row) {
+    return row.user_name || row.username || row.user_email || 'Unknown user';
+  }
+
   for (const cm of comments) {
     const ts = new Date(cm.updated_at || cm.created_at).getTime();
     const isEdit = cm.updated_at && new Date(cm.updated_at).getTime() > new Date(cm.created_at).getTime() + 1000;
-    getUser(cm).items.push({
+    const actor = actorName(cm);
+    const item = {
       kind: 'comment', ts, cardId: cm.card_id, cardName: cm.card_name || 'Unknown card',
       project: cm.project_name || 'No project', board: cm.board_name || 'Unknown board',
       html: `<div style="margin:0 0 8px 0;padding:10px 12px;background:#f8fafc;border-left:4px solid #0ea5e9;border-radius:6px;">
-        <div style="font-size:12px;color:#0369a1;font-weight:bold;">${isEdit ? 'COMMENT UPDATED' : 'COMMENT'} • ${esc(fmtTime(ts, CFG.tz))}</div>
+        <div style="font-size:12px;color:#0369a1;font-weight:bold;">${isEdit ? 'COMMENT UPDATED' : 'COMMENT'} by ${esc(actor)} • ${esc(fmtTime(ts, CFG.tz))}</div>
         <div style="font-size:14px;margin-top:4px;">${esc((cm.text||'').trim()).replace(/\n/g,'<br>')}</div></div>`
-    });
+    };
+    for (const b of bucketsForCard(cm.card_id)) b.items.push(item);
   }
   for (const a of actions) {
     const ts = new Date(a.created_at).getTime();
-    getUser(a).items.push({
+    const actor = actorName(a);
+    const item = {
       kind: 'activity', ts, cardId: a.card_id, cardName: a.card_name || (a.data?.card?.name) || 'Card',
       project: a.project_name || 'No project', board: a.board_name || 'Unknown board',
       html: `<div style="margin:0 0 8px 0;padding:10px 12px;background:#fff7ed;border-left:4px solid #f59e0b;border-radius:6px;">
-        <div style="font-size:12px;color:#b45309;font-weight:bold;">ACTIVITY • ${esc(fmtTime(ts, CFG.tz))}</div>
+        <div style="font-size:12px;color:#b45309;font-weight:bold;">ACTIVITY by ${esc(actor)} • ${esc(fmtTime(ts, CFG.tz))}</div>
         <div style="font-size:14px;margin-top:4px;">${actionText(a)}</div></div>`
-    });
+    };
+    for (const b of bucketsForCard(a.card_id)) b.items.push(item);
   }
 
   const users = Array.from(byUser.values()).map(u => ({ ...u, items: u.items.sort((a,b)=>a.ts-b.ts) }));
-  users.sort((a,b)=>a.name.localeCompare(b.name));
+  users.sort((a,b)=> (a.isUnassigned === b.isUnassigned ? a.name.localeCompare(b.name) : (a.isUnassigned ? 1 : -1)));
   const totalComments = comments.length;
   const totalActivities = actions.length;
-  const activeUsers = users.length;
-  const touchedCardIds = [...new Set([...comments.map(c=>String(c.card_id||'')), ...actions.map(a=>String(a.card_id||''))].filter(Boolean))];
+  const assignedUsers = users.filter(u => !u.isUnassigned).length;
   const tasksTouched = touchedCardIds.length;
 
   // Status rule: Completed ONLY when card has "Completed" label (case-insensitive).
@@ -256,7 +297,7 @@ function actionText(a) {
     }).join('');
     return `<div style="margin-bottom:24px;border:1px solid #e5e7eb;border-radius:12px;overflow:hidden;">
       <div style="background:#f8fafc;padding:14px 18px;border-bottom:1px solid #e5e7eb;">
-        <span style="display:inline-block;background:${color};color:#fff;font-size:12px;padding:4px 10px;border-radius:999px;font-weight:bold;margin-right:8px;">User</span>
+        <span style="display:inline-block;background:${u.isUnassigned ? '#64748b' : color};color:#fff;font-size:12px;padding:4px 10px;border-radius:999px;font-weight:bold;margin-right:8px;">${u.isUnassigned ? 'Unassigned' : 'Assigned User'}</span>
         <span style="font-size:18px;font-weight:bold;color:#0f172a;">${esc(u.name)}</span>
         ${u.email ? `<span style="color:#64748b;font-size:13px;">&nbsp;•&nbsp;${esc(u.email)}</span>` : ''}
       </div>
@@ -276,7 +317,7 @@ function actionText(a) {
       <div style="display:flex;gap:12px;flex-wrap:wrap;margin-bottom:24px;">
         <div style="flex:1;min-width:140px;background:#ecfeff;border:1px solid #a5f3fc;border-radius:10px;padding:14px;"><div style="font-size:12px;color:#0f766e;font-weight:bold;text-transform:uppercase;">Comments</div><div style="font-size:28px;font-weight:bold;color:#134e4a;">${totalComments}</div></div>
         <div style="flex:1;min-width:140px;background:#eff6ff;border:1px solid #bfdbfe;border-radius:10px;padding:14px;"><div style="font-size:12px;color:#1d4ed8;font-weight:bold;text-transform:uppercase;">Activities</div><div style="font-size:28px;font-weight:bold;color:#1e3a8a;">${totalActivities}</div></div>
-        <div style="flex:1;min-width:140px;background:#f0fdf4;border:1px solid #bbf7d0;border-radius:10px;padding:14px;"><div style="font-size:12px;color:#15803d;font-weight:bold;text-transform:uppercase;">Active Users</div><div style="font-size:28px;font-weight:bold;color:#14532d;">${activeUsers}</div></div>
+        <div style="flex:1;min-width:140px;background:#f0fdf4;border:1px solid #bbf7d0;border-radius:10px;padding:14px;"><div style="font-size:12px;color:#15803d;font-weight:bold;text-transform:uppercase;">Assigned Users</div><div style="font-size:28px;font-weight:bold;color:#14532d;">${assignedUsers}</div></div>
         <div style="flex:1;min-width:140px;background:#fff7ed;border:1px solid #fed7aa;border-radius:10px;padding:14px;"><div style="font-size:12px;color:#c2410c;font-weight:bold;text-transform:uppercase;">Tasks Touched</div><div style="font-size:28px;font-weight:bold;color:#7c2d12;">${tasksTouched}</div></div>
       </div>
       ${userBlocks}
@@ -289,11 +330,11 @@ function actionText(a) {
 </body></html>`;
 
   const subject = `[Planka] Daily Digest - ${dayStr}`;
-  const text = `Planka Daily Digest ${dayStr}\n${sinceStr} - ${nowStr} ${CFG.tz}\nComments: ${totalComments}\nActivities: ${totalActivities}\nActive users: ${activeUsers}\nTasks touched: ${tasksTouched}`;
+  const text = `Planka Daily Digest ${dayStr}\n${sinceStr} - ${nowStr} ${CFG.tz}\nComments: ${totalComments}\nActivities: ${totalActivities}\nAssigned users: ${assignedUsers}\nTasks touched: ${tasksTouched}`;
 
   if (DRY) {
     console.log('DRY subject:', subject);
-    console.log('DRY comments:', totalComments, 'activities:', totalActivities, 'users:', activeUsers);
+    console.log('DRY comments:', totalComments, 'activities:', totalActivities, 'assigned users:', assignedUsers);
     console.log('DRY window:', since.toISOString(), '->', new Date(now).toISOString());
     console.log('DRY: state not advanced');
   } else {
