@@ -22,7 +22,10 @@ const DAILY_MOVE_REQUIRED_LABEL = process.env.DAILY_MOVE_REQUIRED_LABEL || 'Comp
 
 const ARCHIVE_NAMES = new Set(['archive', 'archived', 'archieve']);
 const AGING_SOURCES = ['done', 'daily-completed-tasks'];
-const DAILY_MOVES = [{ from: 'tasks daily', to: 'daily-completed-tasks' }];
+const DAILY_MOVES = [
+  { from: 'tasks daily', to: 'daily-completed-tasks' },
+  { from: 'doing', to: 'done' },
+];
 
 function norm(name) {
   return String(name || '').trim().toLowerCase();
