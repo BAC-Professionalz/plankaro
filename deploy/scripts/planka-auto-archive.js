@@ -127,6 +127,7 @@ async function moveCards(client, board, fromList, toList, cards, reasonFn) {
     }
 
     // Daily move rules: only on DAILY_MOVE=1 runs
+    // Move only cards that have the required Completed label (other labels allowed).
     if (DAILY_MOVE) {
       for (const rule of DAILY_MOVES) {
         const src = findByName(rule.from);
@@ -140,9 +141,36 @@ async function moveCards(client, board, fromList, toList, cards, reasonFn) {
           WHERE c.board_id = $1
             AND c.list_id = $2
             AND c.is_closed = false
+            AND EXISTS (
+              SELECT 1
+              FROM card_label cl
+              JOIN label lb ON lb.id = cl.label_id
+              WHERE cl.card_id = c.id
+                AND lower(lb.name) = lower($3)
+            )
           ORDER BY c.position ASC
-        `, [boardId, src.id]);
-        movedCount += await moveCards(c, { id: boardId }, src, dst, cards, `daily move from ${src.name}`);
+        `, [boardId, src.id, DAILY_MOVE_REQUIRED_LABEL]);
+
+        const { rows: skipped } = await c.query(`
+          SELECT c.id, c.name AS card_name
+          FROM card c
+          WHERE c.board_id = $1
+            AND c.list_id = $2
+            AND c.is_closed = false
+            AND NOT EXISTS (
+              SELECT 1
+              FROM card_label cl
+              JOIN label lb ON lb.id = cl.label_id
+              WHERE cl.card_id = c.id
+                AND lower(lb.name) = lower($3)
+            )
+          ORDER BY c.position ASC
+        `, [boardId, src.id, DAILY_MOVE_REQUIRED_LABEL]);
+        for (const r of skipped) {
+          console.log('skip (no ' + DAILY_MOVE_REQUIRED_LABEL + ' label, daily-move rule)', (r.card_name || r.id));
+        }
+
+        movedCount += await moveCards(c, { id: boardId }, src, dst, cards, `daily move from ${src.name} (label: ${DAILY_MOVE_REQUIRED_LABEL})`);
       }
     }
   }
